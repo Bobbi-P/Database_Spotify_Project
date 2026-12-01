@@ -1,0 +1,31 @@
+:root { color-scheme: dark; --green: #1ed760; --bg: #101410; --panel: #1b211c; --muted: #b4c0b6; }
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(ellipse at top left, #203b27, var(--bg) 55%); color: #f4f7f4; font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; }
+.container { width: min(100% - 32px, 1040px); margin: 0 auto; padding: 56px 0; }
+.narrow { max-width: 760px; }
+.hero { margin-bottom: 28px; }
+.eyebrow, .card-number { color: var(--green); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; font-size: .78rem; }
+h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.1; margin: 10px 0; }
+h2 { margin: 10px 0 6px; }
+p { color: var(--muted); }
+code { color: #d5ffe1; background: #26342a; border-radius: 5px; padding: 2px 5px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.card { background: linear-gradient(145deg, #202a22, #171c18); border: 1px solid #344139; border-radius: 16px; padding: 22px; color: inherit; text-decoration: none; transition: transform .15s, border-color .15s; }
+.card:hover { transform: translateY(-3px); border-color: var(--green); }
+.card p { min-height: 72px; }
+.card-action, .back-link { color: var(--green); font-weight: 700; text-decoration: none; }
+.back-link { display: inline-block; margin-bottom: 22px; }
+.form { display: grid; gap: 10px; margin: 24px 0; background: var(--panel); border: 1px solid #344139; border-radius: 14px; padding: 22px; }
+label { font-weight: 650; margin-top: 6px; }
+input, select { width: 100%; border: 1px solid #46534a; border-radius: 8px; background: #101510; color: #fff; padding: 12px; font: inherit; }
+button { margin-top: 8px; border: 0; border-radius: 999px; background: var(--green); color: #08200f; padding: 12px 20px; font: inherit; font-weight: 800; cursor: pointer; }
+button:hover { background: #62e98f; }
+.status { padding: 13px 16px; border: 1px solid #435047; background: #202721; border-radius: 9px; }
+.status.success { color: #bdffd0; border-color: #267346; }
+.status.error { color: #ffd0d0; border-color: #8e3b3b; }
+.table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid #39443c; }
+table { width: 100%; border-collapse: collapse; background: #171d18; }
+th, td { padding: 12px; border-bottom: 1px solid #303b32; text-align: left; }
+th { color: var(--green); background: #202820; }
+.small-note { font-size: .92rem; margin-top: 24px; }
+@media (max-width: 540px) { .container { padding: 32px 0; } .card p { min-height: auto; } }
