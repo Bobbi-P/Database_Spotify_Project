@@ -1,49 +1,31 @@
 <?php
 require_once __DIR__ . '/db.php';
-$databaseReady = false;
-$errorMessage = '';
+$songs = []; $playlists = []; $genres = []; $error = '';
 try {
-    getDatabaseConnection();
-    $databaseReady = true;
-} catch (PDOException $exception) {
-    $errorMessage = 'Could not connect to the database. Check that MySQL is running and your DB settings are correct.';
-}
+    $pdo = getDatabaseConnection();
+    $songs = $pdo->query('SELECT s.SongID, s.Title, s.AlbumName, s.Duration, s.NumberOfViews, a.ArtistName FROM Song s LEFT JOIN OwnsSong o ON o.SongID=s.SongID LEFT JOIN Artist a ON a.ArtistID=o.ArtistID ORDER BY s.NumberOfViews DESC, s.SongID LIMIT 12')->fetchAll();
+    $playlists = $pdo->query('SELECT p.PlaylistID, p.Title, COUNT(ps.SongID) AS SongCount FROM Playlist p LEFT JOIN PlaylistSong ps ON ps.PlaylistID=p.PlaylistID GROUP BY p.PlaylistID,p.Title ORDER BY p.PlaylistID LIMIT 12')->fetchAll();
+    $genres = $pdo->query('SELECT GenreName FROM Genre ORDER BY GenreName LIMIT 12')->fetchAll();
+} catch (PDOException $e) { $error = 'Some library data could not be loaded. Check MySQL and your database setup.'; }
+$groups = [
+ 'Music catalog' => [['search_songs.php','Search songs','SELECT'],['add_song.php','Add a song','INSERT'],['record_song_view.php','Record a play','UPDATE']],
+ 'Your playlists' => [['view_playlist_songs.php','View a playlist','SELECT'],['add_song_to_playlist.php','Add songs to a playlist','INSERT'],['update_playlist.php','Rename a playlist','UPDATE'],['remove_song_from_playlist.php','Remove a song','DELETE']],
+ 'Your account' => [['get_user_favorite_genres.php','Favorite genres','SELECT'],['add_favorite_genre.php','Add a favorite genre','INSERT'],['create_transaction.php','Demo membership','INSERT']]
+];
+function cover($i) { return 'cover c'.($i%6); }
 ?>
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Spotify Song Database</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-<main class="container">
-    <header class="hero">
-        <p class="eyebrow">CPS 5740 • Spotify database project</p>
-        <h1>Song Library</h1>
-        <p>Each team member's pages work with the shared Spotify database.</p>
-    </header>
-
-    <?php if ($databaseReady): ?>
-        <p class="status success">Database connection is ready.</p>
-    <?php else: ?>
-        <p class="status error"><?= h($errorMessage) ?></p>
-    <?php endif; ?>
-
-    <section class="cards" aria-label="Spotify database functions">
-        <a class="card" href="search_songs.php"><span class="card-number">01</span><h2>Search songs</h2><p>SELECT songs by title and view their artist, duration, and play count.</p><span class="card-action">Open search →</span></a>
-        <a class="card" href="add_song.php"><span class="card-number">02</span><h2>Add a song</h2><p>INSERT a song into the Song table and connect it to an existing artist.</p><span class="card-action">Add song →</span></a>
-        <a class="card" href="record_song_view.php"><span class="card-number">03</span><h2>Record a play</h2><p>UPDATE a song’s play count. Search again to see the changed value.</p><span class="card-action">Record play →</span></a>
-        <a class="card" href="create_transaction.php"><span class="card-number">04</span><h2>Demo transaction</h2><p>Record a sample membership payment method and link it to a user account.</p><span class="card-action">Record transaction →</span></a>
-        <a class="card" href="view_playlist_songs.php"><span class="card-number">05</span><h2>View a playlist</h2><p>SELECT the songs in a playlist through the PlaylistSong relationship table.</p><span class="card-action">View playlist →</span></a>
-        <a class="card" href="add_favorite_genre.php"><span class="card-number">06</span><h2>Add a favorite genre</h2><p>INSERT a row into the Favorites relationship table for a user.</p><span class="card-action">Add favorite →</span></a>
-        <a class="card" href="remove_song_from_playlist.php"><span class="card-number">07</span><h2>Remove a song</h2><p>DELETE a song from a playlist. The song stays in the Song table.</p><span class="card-action">Remove song →</span></a>
-        <a class="card" href="add_song_to_playlist.php"><span class="card-number">08</span><h2>Add a song to a playlist</h2><p>INSERT an existing song into the PlaylistSong relationship table.</p><span class="card-action">Add to playlist →</span></a>
-        <a class="card" href="get_user_favorite_genres.php"><span class="card-number">09</span><h2>Get favorite genres</h2><p>SELECT a user's favorite genres and their descriptions.</p><span class="card-action">View favorites →</span></a>
-        <a class="card" href="update_playlist.php"><span class="card-number">10</span><h2>Update a playlist</h2><p>UPDATE the title of an existing playlist owned by the user.</p><span class="card-action">Update playlist →</span></a>
-    </section>
-    <p class="small-note">For the class demo: add a song, search for its title, record a play using its Song ID, then search again.</p>
-</main>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spotify • Student project</title><link rel="stylesheet" href="style.css"></head>
+<body class="music-app">
+<header class="app-top"><a class="brand" href="index.php"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17" fill="#1ed760"/><path d="M8 13 Q19 9 28 15 M10 19 Q19 15 26 20 M12 24 Q19 21 24 25" fill="none" stroke="#101010" stroke-width="2.6" stroke-linecap="round"/></svg> Spotify <small>student project</small></a><nav><a class="home-link" href="index.php" aria-label="Home">⌂</a><a class="search-link" href="search_songs.php">⌕ &nbsp; What do you want to play?</a></nav><a class="account" href="#manage">Manage library</a></header>
+<div class="app-layout"><aside class="library"><div class="library-head"><h2>Your Library</h2><a href="add_song_to_playlist.php" aria-label="Add songs to playlist">＋</a></div><div class="pills"><a href="view_playlist_songs.php">Playlists</a><a href="get_user_favorite_genres.php">Favorites</a></div>
+<a class="library-item" href="get_user_favorite_genres.php"><span class="mini-cover heart">♥</span><span><strong>Favorite genres</strong><small>Your saved music tastes</small></span></a>
+<?php foreach ($playlists as $i=>$p): ?><a class="library-item" href="view_playlist_songs.php?playlist_id=<?= (int)$p['PlaylistID'] ?>"><span class="mini-cover <?= cover($i) ?>">♫</span><span><strong><?= h($p['Title']) ?></strong><small>Playlist · <?= (int)$p['SongCount'] ?> songs</small></span></a><?php endforeach; ?>
+<?php if (!$playlists): ?><p class="empty">Your playlists will appear here when added to the database.</p><?php endif; ?><div class="library-bottom"><a href="#manage">⚙ &nbsp; Manage database</a><small>CPS 5740 · Educational demo</small></div></aside>
+<main class="music-main"><div class="pills main-pills"><a class="active" href="index.php">All</a><a href="search_songs.php">Music</a><a href="view_playlist_songs.php">Playlists</a></div>
+<?php if ($error): ?><p class="status error"><?= h($error) ?></p><?php endif; ?>
+<section class="feature"><div><span class="eyebrow">YOUR MUSIC COLLECTION</span><h1>Music for every mood.</h1><p>Explore your songs, discover artists and build your library.</p><a class="green-button" href="search_songs.php">Explore music</a></div><div class="record-art" aria-hidden="true">♫</div></section>
+<section><div class="section-head"><h2>Popular in your library</h2><a href="search_songs.php">Show all</a></div><div class="album-grid"><?php foreach ($songs as $i=>$s): ?><a class="album" href="search_songs.php?title=<?= rawurlencode($s['Title']) ?>"><div class="<?= cover($i) ?>"><span>♫</span><small><?= h($s['AlbumName'] ?? 'Single') ?></small></div><strong><?= h($s['Title']) ?></strong><small><?= h($s['ArtistName'] ?? 'Unknown artist') ?></small></a><?php endforeach; ?></div><?php if (!$songs): ?><p class="empty">No songs yet. <a href="add_song.php">Add a song</a> to get started.</p><?php endif; ?></section>
+<section><div class="section-head"><h2>Your playlists</h2><a href="view_playlist_songs.php">View playlists</a></div><div class="album-grid"><?php foreach ($playlists as $i=>$p): ?><a class="album" href="view_playlist_songs.php?playlist_id=<?= (int)$p['PlaylistID'] ?>"><div class="<?= cover($i+2) ?>"><span>≋</span><small>PLAYLIST</small></div><strong><?= h($p['Title']) ?></strong><small><?= (int)$p['SongCount'] ?> songs</small></a><?php endforeach; ?></div><?php if (!$playlists): ?><p class="empty">No playlists in the database yet.</p><?php endif; ?></section>
+<section><div class="section-head"><h2>Browse genres</h2><a href="get_user_favorite_genres.php">Your favorites</a></div><div class="genre-grid"><?php foreach ($genres as $i=>$g): ?><a class="genre <?= cover($i) ?>" href="add_favorite_genre.php"><?= h($g['GenreName']) ?><span>♫</span></a><?php endforeach; ?></div><?php if (!$genres): ?><p class="empty">No genres found. Import the optional genre seed file.</p><?php endif; ?></section>
+<section id="manage"><div class="section-head"><h2>Manage your music</h2><small>Class demonstration · SQL operations</small></div><div class="manage-grid"><?php foreach ($groups as $name=>$links): ?><div class="manage-panel"><h3><?= h($name) ?></h3><?php foreach($links as $link): ?><a href="<?= h($link[0]) ?>"><span><?= h($link[1]) ?></span><small><?= h($link[2]) ?> →</small></a><?php endforeach; ?></div><?php endforeach; ?></div></section>
+</main></div><footer class="player"><div class="player-track"><span class="mini-cover heart">♫</span><div><strong>Music library</strong><small>Database demo · no audio streaming</small></div></div><div class="player-center"><a class="play-control" href="record_song_view.php" aria-label="Record a play">▶</a><small>Record a play</small></div><a class="player-right" href="view_playlist_songs.php">≡ &nbsp; View playlist</a></footer></body></html>

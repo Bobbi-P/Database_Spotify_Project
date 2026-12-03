@@ -52,7 +52,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <title>Update playlist</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="music-app subpage">
+<?php require __DIR__ . "/navigation.php"; ?>
 <main class="container narrow">
     <a class="back-link" href="index.php">← Song Library</a>
     <h1>Update playlist</h1>
@@ -68,6 +69,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <input id="new_title" name="new_title" type="text" maxlength="255" required>
         <button type="submit">Update Playlist</button>
     </form>
-</main>
+</main></div><footer class="player"><div class="player-track"><span class="mini-cover heart">♫</span><div><strong>Music library</strong><small>Class demo · no audio streaming</small></div></div><a class="play-control" href="record_song_view.php" aria-label="Record a play">▶</a><a class="player-right" href="view_playlist_songs.php">View playlists</a></footer>
 </body>
 </html>

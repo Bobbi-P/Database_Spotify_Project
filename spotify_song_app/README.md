@@ -1,0 +1,3 @@
+# Spotify classroom redesign
+Back up your existing XAMPP project. Copy these files into `C:\xampp\htdocs\spotify_song_app` (keep any other team files). Start Apache and MySQL. Existing database: import only seed_genres.sql if genres are missing. Fresh database: import setup.sql, bobbi_sample_data.sql, david_sample_data.sql, then seed_genres.sql. Visit http://localhost/spotify_song_app/.
+All ten function pages remain available through Manage library. Record a play uses named tracks; the play link on search opens a confirmation page. Add song accepts minutes and seconds and optional album. No streaming, real payments or authentication; use local demo data only. Cover artwork is decorative and generated with CSS. No external API needed.

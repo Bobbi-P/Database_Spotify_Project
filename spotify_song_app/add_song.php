@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/db.php';
 $title = trim($_POST['title'] ?? '');
-$duration = trim($_POST['duration'] ?? '');
+$minutes = trim($_POST['minutes'] ?? '');
+$seconds = trim($_POST['seconds'] ?? '');
+$duration = '';
+$album = trim($_POST['album'] ?? '');
 $artistId = trim($_POST['artist_id'] ?? '');
 $message = '';
 $messageType = '';
@@ -15,9 +18,12 @@ try {
         if ($title === '' || mb_strlen($title) > 255) {
             throw new InvalidArgumentException('Enter a song title with 1 to 255 characters.');
         }
-        if (!preg_match('/^\d{1,3}:[0-5]\d:[0-5]\d$/', $duration)) {
-            throw new InvalidArgumentException('Enter the duration as hours:minutes:seconds, for example 00:03:45.');
+        if (!ctype_digit($minutes) || !ctype_digit($seconds) || (int)$minutes > 59 || (int)$seconds > 59 || ((int)$minutes + (int)$seconds === 0)) {
+            throw new InvalidArgumentException('Enter a duration between 0:01 and 59:59.');
         }
+        $duration = sprintf('00:%02d:%02d', (int)$minutes, (int)$seconds);
+        if (mb_strlen($album) > 255) { throw new InvalidArgumentException('Album name is too long.'); }
+
         if (!ctype_digit($artistId) || (int) $artistId < 1) {
             throw new InvalidArgumentException('Choose a valid artist.');
         }
@@ -25,8 +31,8 @@ try {
         // Song and its artist relationship are saved together. ArtistID is
         // stored in OwnsSong, not in the Song entity table.
         $pdo->beginTransaction();
-        $statement = $pdo->prepare('INSERT INTO Song (Title, Duration, NumberOfViews) VALUES (:title, :duration, 0)');
-        $statement->execute(['title' => $title, 'duration' => $duration]);
+        $statement = $pdo->prepare('INSERT INTO Song (Title, Duration, NumberOfViews, AlbumName) VALUES (:title, :duration, 0, :album)');
+        $statement->execute(['title' => $title, 'duration' => $duration, 'album' => $album ?: null]);
         $newSongId = (int) $pdo->lastInsertId();
 
         $relationship = $pdo->prepare('INSERT INTO OwnsSong (ArtistID, SongID) VALUES (:artist_id, :song_id)');
@@ -36,6 +42,7 @@ try {
         $messageType = 'success';
         $title = '';
         $duration = '';
+        $minutes = $seconds = $album = '';
         $artistId = '';
     }
 } catch (InvalidArgumentException $exception) {
@@ -57,7 +64,8 @@ try {
     <title>Add a Song</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="music-app subpage">
+<?php require __DIR__ . "/navigation.php"; ?>
 <main class="container narrow">
     <a class="back-link" href="index.php">← Song Library</a>
     <h1>Add a song</h1>
@@ -71,8 +79,9 @@ try {
         <label for="title">Song title</label>
         <input id="title" name="title" type="text" maxlength="255" value="<?= h($title) ?>" required>
 
-        <label for="duration">Duration (HH:MM:SS)</label>
-        <input id="duration" name="duration" type="text" inputmode="numeric" pattern="\d{1,3}:[0-5]\d:[0-5]\d" placeholder="00:03:45" value="<?= h($duration) ?>" required>
+        <label for="album">Album (optional)</label><input id="album" name="album" maxlength="255" value="<?= h($album) ?>">
+        <label for="minutes">Duration — minutes</label><input id="minutes" name="minutes" type="number" min="0" max="59" value="<?= h($minutes) ?>" required>
+        <label for="seconds">Duration — seconds</label><input id="seconds" name="seconds" type="number" min="0" max="59" value="<?= h($seconds) ?>" required>
 
         <label for="artist_id">Artist</label>
         <select id="artist_id" name="artist_id" required>
@@ -84,6 +93,6 @@ try {
         <button type="submit">Add song</button>
     </form>
     <?php endif; ?>
-</main>
+</main></div><footer class="player"><div class="player-track"><span class="mini-cover heart">♫</span><div><strong>Music library</strong><small>Class demo · no audio streaming</small></div></div><a class="play-control" href="record_song_view.php" aria-label="Record a play">▶</a><a class="player-right" href="view_playlist_songs.php">View playlists</a></footer>
 </body>
 </html>

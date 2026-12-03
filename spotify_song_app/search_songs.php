@@ -29,7 +29,8 @@ if ($title !== '') {
     <title>Search Songs</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="music-app subpage">
+<?php require __DIR__ . "/navigation.php"; ?>
 <main class="container narrow">
     <a class="back-link" href="index.php">← Song Library</a>
     <h1>Search songs</h1>
@@ -47,11 +48,11 @@ if ($title !== '') {
     <?php elseif (count($songs) > 0): ?>
         <h2>Results</h2>
         <div class="table-wrap"><table>
-            <thead><tr><th>Song ID</th><th>Title</th><th>Artist</th><th>Duration</th><th>Plays</th></tr></thead>
+            <thead><tr><th>Play</th><th>Title</th><th>Artist</th><th>Duration</th><th>Plays</th></tr></thead>
             <tbody>
             <?php foreach ($songs as $song): ?>
                 <tr>
-                    <td><?= (int) $song['SongID'] ?></td>
+                    <td><a class="green-button" href="record_song_view.php?song_id=<?= (int)$song['SongID'] ?>" aria-label="Record a listen">▶</a></td>
                     <td><?= h($song['Title']) ?></td>
                     <td><?= h($song['ArtistName']) ?></td>
                     <td><?= h($song['Duration']) ?></td>
@@ -61,6 +62,6 @@ if ($title !== '') {
             </tbody>
         </table></div>
     <?php endif; ?>
-</main>
+</main></div><footer class="player"><div class="player-track"><span class="mini-cover heart">♫</span><div><strong>Music library</strong><small>Class demo · no audio streaming</small></div></div><a class="play-control" href="record_song_view.php" aria-label="Record a play">▶</a><a class="player-right" href="view_playlist_songs.php">View playlists</a></footer>
 </body>
 </html>
