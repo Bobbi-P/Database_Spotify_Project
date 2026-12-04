@@ -92,6 +92,17 @@ $groups = [
 
     ],
 
+    // Danny Munoz - Artist table functions.
+    'Artist management' => [
+
+        ['list_artists.php', 'Browse artists', 'SELECT'],
+
+        ['add_artist.php', 'Add an artist', 'INSERT'],
+
+        ['update_artist.php', 'Update an artist', 'UPDATE']
+
+    ],
+
     // Playlist management.
     'Your playlists' => [
 
