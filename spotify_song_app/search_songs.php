@@ -9,10 +9,8 @@ require_once __DIR__ . '/db.php';
 // Get the song title entered by the user.
 // trim() removes unnecessary spaces.
 // is_string() makes sure the input is text.
-$title = isset($_GET['title']) && is_string($_GET['title'])
-    ? trim($_GET['title'])
-    : '';
-
+$input = $_POST['title'] ?? $_GET['title'] ?? '';
+$title = is_string($input) ? trim($input) : '';
 // Create an empty array to store the search results.
 $songs = [];
 
@@ -115,7 +113,7 @@ if ($title !== '') {
         GET sends the song title through the URL.
         The form submits to search_songs.php.
     -->
-    <form class="form" method="get" action="search_songs.php">
+    <form class="form" method="post" action="search_songs.php">
 
         <!-- Label for the search input. -->
         <label for="title">Song Title</label>
