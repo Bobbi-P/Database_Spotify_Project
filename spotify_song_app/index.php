@@ -1,11 +1,17 @@
+
 <?php
 // Course: CPS 5740
 // Spotify Team Database Project
 // Developer 2: Travis Matos
-// Purpose: Display the homepage and provide access to database functions.
+// Purpose: Display the homepage, manage account navigation,
+// and provide access to the team's database functions.
 
-// Import the database connection and helper functions.
+// Import database connection, session management,
+// security tokens, and HTML helper functions.
 require_once __DIR__ . '/db.php';
+
+// Check whether the current user is signed in.
+$isSignedIn = !empty($_SESSION['user_id']);
 
 // Arrays used to store information from the database.
 $songs = [];
@@ -14,6 +20,10 @@ $genres = [];
 
 // Store database error messages.
 $error = '';
+
+// ==========================================
+// RETRIEVE DATABASE INFORMATION
+// ==========================================
 
 try {
 
@@ -67,8 +77,13 @@ try {
 } catch (PDOException $e) {
 
     // Display an error if the database cannot be accessed.
+    // Do not expose sensitive database information.
     $error = 'Some library data could not be loaded. Check MySQL and your database setup.';
 }
+
+// ==========================================
+// DATABASE MANAGEMENT FUNCTIONS
+// ==========================================
 
 // Organize the database functions into different categories.
 // Each entry contains:
@@ -108,9 +123,6 @@ $groups = [
     // User account management.
     'Your account' => [
 
-        // Developer 2 - Function 2.3: Create User Account.
-        ['create_user_account.php', 'Create Account', 'INSERT'],
-
         // Existing team functions.
         ['get_user_favorite_genres.php', 'Favorite genres', 'SELECT'],
 
@@ -121,6 +133,21 @@ $groups = [
     ]
 
 ];
+
+// Only display registration and sign-in options
+// when the current user is not signed in.
+if (!$isSignedIn) {
+
+    array_unshift(
+        $groups['Your account'],
+
+        // Developer 2 - Function 2.3: Create User Account.
+        ['create_user_account.php', 'Create Account', 'INSERT'],
+
+        // Developer 2 - Sign In function.
+        ['sign_in.php', 'Sign In', 'SELECT']
+    );
+}
 
 // Generate different colors for album and playlist covers.
 // The modulo operator cycles through six available CSS colors.
@@ -216,13 +243,76 @@ function cover($i)
     <!-- Account and library management buttons. -->
     <div style="display:flex; align-items:center; gap:12px;">
 
-        <!-- Developer 2 - Function 2.3: Create User Account. -->
-        <a
-            class="green-button"
-            href="create_user_account.php"
-        >
-            Create Account
-        </a>
+        <!-- ========================================= -->
+        <!-- USER AUTHENTICATION                       -->
+        <!-- ========================================= -->
+
+        <!-- Check whether the user is currently signed in. -->
+        <?php if ($isSignedIn): ?>
+
+            <!-- Display the signed-in user's name. -->
+            <!-- h() protects against unsafe HTML output. -->
+            <span class="account">
+
+                Welcome, <?= h(
+                    $_SESSION['display_name']
+                    ?? $_SESSION['username']
+                    ?? 'User'
+                ) ?>
+
+            </span>
+
+            <!--
+                Sign-out form.
+                POST is used because signing out changes
+                the user's active session.
+            -->
+            <form
+                method="post"
+                action="sign_out.php"
+                style="margin:0;"
+            >
+
+                <!--
+                    Hidden security token.
+                    Protects against unauthorized sign-out requests.
+                -->
+                <input
+                    type="hidden"
+                    name="logout_token"
+                    value="<?= h($_SESSION['logout_token']) ?>"
+                >
+
+                <!-- Submit the sign-out request. -->
+                <button
+                    class="green-button"
+                    type="submit"
+                    style="cursor:pointer; border:none;"
+                >
+                    Sign Out
+                </button>
+
+            </form>
+
+        <?php else: ?>
+
+            <!-- Sign in using an existing registered account. -->
+            <a
+                class="account"
+                href="sign_in.php"
+            >
+                Sign In
+            </a>
+
+            <!-- Developer 2 - Function 2.3: Create User Account. -->
+            <a
+                class="green-button"
+                href="create_user_account.php"
+            >
+                Create Account
+            </a>
+
+        <?php endif; ?>
 
         <!-- Scroll to the database management section. -->
         <a
@@ -336,25 +426,77 @@ function cover($i)
 
         </a>
 
-        <!-- Developer 2 - Function 2.3: Create User Account. -->
-        <a
-            class="library-item"
-            href="create_user_account.php"
-        >
+        <!-- ===================================== -->
+        <!-- ACCOUNT SIDEBAR NAVIGATION            -->
+        <!-- ===================================== -->
 
-            <span class="mini-cover heart">
-                ＋
-            </span>
+        <!-- Display different options depending on login status. -->
+        <?php if (!$isSignedIn): ?>
 
-            <span>
+            <!-- Sign-in shortcut for existing users. -->
+            <a
+                class="library-item"
+                href="sign_in.php"
+            >
 
-                <strong>Create Account</strong>
+                <span class="mini-cover heart">
+                    ↪
+                </span>
 
-                <small>Register a new user</small>
+                <span>
 
-            </span>
+                    <strong>Sign In</strong>
 
-        </a>
+                    <small>Access your account</small>
+
+                </span>
+
+            </a>
+
+            <!-- Developer 2 - Function 2.3: Create User Account. -->
+            <a
+                class="library-item"
+                href="create_user_account.php"
+            >
+
+                <span class="mini-cover heart">
+                    ＋
+                </span>
+
+                <span>
+
+                    <strong>Create Account</strong>
+
+                    <small>Register a new user</small>
+
+                </span>
+
+            </a>
+
+        <?php else: ?>
+
+            <!-- Display the currently signed-in user's information. -->
+            <div class="library-item">
+
+                <span class="mini-cover heart">
+                    ♙
+                </span>
+
+                <span>
+
+                    <!-- Display the user's registered username. -->
+                    <strong>
+                        <?= h($_SESSION['username'] ?? 'User') ?>
+                    </strong>
+
+                    <!-- Display the user's account status. -->
+                    <small>Signed in</small>
+
+                </span>
+
+            </div>
+
+        <?php endif; ?>
 
         <!--
             Loop through the playlists retrieved from the database.
@@ -461,12 +603,34 @@ function cover($i)
                     YOUR MUSIC COLLECTION
                 </span>
 
-                <h1>Music for every mood.</h1>
+                <!-- Personalize the homepage for signed-in users. -->
+                <?php if ($isSignedIn): ?>
 
-                <p>
-                    Explore your songs, discover artists
-                    and build your library.
-                </p>
+                    <h1>
+                        Welcome back,
+                        <?= h(
+                            $_SESSION['display_name']
+                            ?? $_SESSION['username']
+                            ?? 'User'
+                        ) ?>!
+                    </h1>
+
+                    <p>
+                        Explore your songs, discover artists,
+                        and continue building your music library.
+                    </p>
+
+                <?php else: ?>
+
+                    <!-- Default homepage heading for visitors. -->
+                    <h1>Music for every mood.</h1>
+
+                    <p>
+                        Explore your songs, discover artists
+                        and build your library.
+                    </p>
+
+                <?php endif; ?>
 
                 <!-- Main homepage action buttons. -->
                 <div style="display:flex; gap:12px; flex-wrap:wrap;">
@@ -479,13 +643,36 @@ function cover($i)
                         Explore Music
                     </a>
 
-                    <!-- Function 2.3: Create User Account. -->
-                    <a
-                        class="green-button"
-                        href="create_user_account.php"
-                    >
-                        Create Account
-                    </a>
+                    <!-- Only display account buttons to signed-out users. -->
+                    <?php if (!$isSignedIn): ?>
+
+                        <!-- Sign in to an existing account. -->
+                        <a
+                            class="green-button"
+                            href="sign_in.php"
+                        >
+                            Sign In
+                        </a>
+
+                        <!-- Function 2.3: Create User Account. -->
+                        <a
+                            class="green-button"
+                            href="create_user_account.php"
+                        >
+                            Create Account
+                        </a>
+
+                    <?php else: ?>
+
+                        <!-- Open the playlist page for signed-in users. -->
+                        <a
+                            class="green-button"
+                            href="view_playlist_songs.php"
+                        >
+                            View Playlists
+                        </a>
+
+                    <?php endif; ?>
 
                 </div>
 

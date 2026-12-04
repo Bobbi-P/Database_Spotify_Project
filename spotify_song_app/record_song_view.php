@@ -10,10 +10,9 @@ require_once __DIR__ . '/db.php';
 // Retrieve the Song ID from the submitted form or URL.
 // POST receives the Song ID when the user submits the form.
 // GET receives the Song ID when coming from the search page.
-$input = $_POST['song_id'] ?? $_GET['song_id'] ?? '';
-
-// Make sure the input is a string before removing extra spaces.
-$songId = is_string($input) ? trim($input) : '';
+$input = $_SERVER['REQUEST_METHOD'] === 'POST'
+    ? ($_POST['song_id'] ?? '')
+    : ($_GET['song_id'] ?? '');
 
 // Store success or error messages.
 $message = '';
@@ -61,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($statement->rowCount() === 1) {
 
                 // Display a success message to the user.
-                $message = "Play recorded for Song ID {$songId}. Search for the song to see its updated play count.";
+                $message = "Song view recorded. Song ID {$songId} received one additional view.";
 
                 $messageType = 'success';
 

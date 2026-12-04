@@ -1,19 +1,40 @@
+
 <?php
+// Course: CPS 5740
+// Spotify Team Database Project
 // Developer: Travis Matos
 // Function 2.3: Create User Account
 // SQL Operation: INSERT
 // Purpose: Register a new user and create their login account.
 
-// Import the database connection and helper functions.
+// Import the database connection, session management,
+// security tokens, and HTML helper functions.
 require_once __DIR__ . '/db.php';
 
-// Start a session for form security.
-session_start();
+// ==========================================
+// CHECK USER SESSION
+// ==========================================
 
-// Create a security token to protect the registration form.
+// If the user is already signed in, return them
+// to the homepage instead of creating another account.
+if (!empty($_SESSION['user_id'])) {
+    header('Location: index.php');
+    exit;
+}
+
+// ==========================================
+// REGISTRATION SECURITY TOKEN
+// ==========================================
+
+// Create a security token to protect the registration
+// form against cross-site request forgery (CSRF).
 if (empty($_SESSION['registration_token'])) {
     $_SESSION['registration_token'] = bin2hex(random_bytes(32));
 }
+
+// ==========================================
+// FORM HELPER FUNCTION
+// ==========================================
 
 // Safely retrieve text submitted through the registration form.
 function formValue(string $name): string
@@ -22,6 +43,10 @@ function formValue(string $name): string
 
     return is_string($value) ? trim($value) : '';
 }
+
+// ==========================================
+// REGISTRATION FORM VARIABLES
+// ==========================================
 
 // Variables used to store the user's information.
 $email = formValue('email');
@@ -38,6 +63,13 @@ $confirmPassword = $_POST['confirm_password'] ?? '';
 $message = '';
 $messageType = '';
 
+// Track whether registration was successful.
+$accountCreated = false;
+
+// ==========================================
+// PROCESS REGISTRATION FORM
+// ==========================================
+
 // Only create an account when the registration form is submitted.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
@@ -45,7 +77,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = formValue('registration_token');
 
     // Validate the date of birth if one was provided.
-    $birthDate = DateTime::createFromFormat('!Y-m-d', $dateOfBirth);
+    $birthDate = null;
+
+    if ($dateOfBirth !== '' &&
+        preg_match('/^\d{4}-\d{2}-\d{2}$/D', $dateOfBirth)) {
+
+        $birthDate = DateTime::createFromFormat(
+            '!Y-m-d',
+            $dateOfBirth
+        );
+    }
 
     // Allowed gender options.
     $allowedGenders = [
@@ -55,6 +96,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'Other',
         'Not specified'
     ];
+
+    // ==========================================
+    // VALIDATE USER INFORMATION
+    // ==========================================
 
     // Check the security token.
     if (!hash_equals($_SESSION['registration_token'], $token)) {
@@ -72,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $messageType = 'error';
 
     // Make sure the username meets the database requirements.
-    } elseif (!preg_match('/^[a-zA-Z0-9_]{3,50}$/', $username)) {
+    } elseif (!preg_match('/^[a-zA-Z0-9_]{3,50}$/D', $username)) {
 
         $message = 'Username must contain 3-50 letters, numbers, or underscores.';
         $messageType = 'error';
@@ -95,7 +140,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $messageType = 'error';
 
     // Make sure both passwords match.
-    } elseif ($password !== $confirmPassword) {
+    } elseif (
+        !is_string($confirmPassword)
+        || $password !== $confirmPassword
+    ) {
 
         $message = 'Passwords do not match.';
         $messageType = 'error';
@@ -130,12 +178,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Establish a connection to the MySQL database.
             $pdo = getDatabaseConnection();
 
+            // ==========================================
+            // CHECK FOR DUPLICATE ACCOUNTS
+            // ==========================================
+
             // Check whether the email or username already exists.
+            // Prepared statements protect against SQL injection.
             $checkUser = $pdo->prepare(
                 'SELECT Email
                  FROM `User`
                  WHERE Email = :email
-                    OR Username = :username'
+                    OR Username = :username
+                 LIMIT 1'
             );
 
             // Execute the duplicate account check.
@@ -144,27 +198,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'username' => $username
             ]);
 
+            // Check whether a matching user was found.
+            $existingUser = $checkUser->fetch();
+
+            // Close the statement before executing another query.
+            $checkUser->closeCursor();
+
             // Check the Login table for an existing username.
             $checkLogin = $pdo->prepare(
                 'SELECT UID
                  FROM Login
-                 WHERE LoginUserName = :username'
+                 WHERE LoginUserName = :username
+                 LIMIT 1'
             );
 
             $checkLogin->execute([
                 'username' => $username
             ]);
 
+            // Check whether a matching login was found.
+            $existingLogin = $checkLogin->fetch();
+
+            $checkLogin->closeCursor();
+
             // Prevent duplicate email addresses and usernames.
-            if ($checkUser->fetch() || $checkLogin->fetch()) {
+            if ($existingUser || $existingLogin) {
 
                 $message = 'An account with that email or username already exists.';
                 $messageType = 'error';
 
             } else {
 
-                // Start a database transaction.
+                // ==========================================
+                // PASSWORD HASHING
+                // ==========================================
+
+                // Hash the password before storing it.
+                // Never store a user's original password.
+                //
+                // password_verify() in sign_in.php will compare
+                // the entered password against this stored hash.
+                $hashedPassword = password_hash(
+                    $password,
+                    PASSWORD_DEFAULT
+                );
+
+                // ==========================================
+                // START DATABASE TRANSACTION
+                // ==========================================
+
                 // All three INSERT statements must succeed together.
+                // If one fails, the transaction is rolled back.
                 $pdo->beginTransaction();
 
                 // -----------------------------------------
@@ -172,7 +256,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // -----------------------------------------
 
                 // Insert the user's personal information.
-                // CURRENT_DATE automatically sets the registration date.
+                // Email is the primary key of the User table.
+                // CURRENT_DATE sets the registration date.
                 $userSql = 'INSERT INTO `User`
                             (
                                 Email,
@@ -193,8 +278,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Prepare the INSERT statement.
                 $userStatement = $pdo->prepare($userSql);
 
-                // Execute the statement using the submitted information.
-                // Optional fields are stored as NULL when left empty.
+                // Execute the statement using submitted information.
+                // Optional fields are stored as NULL when empty.
                 $userStatement->execute([
                     'email' => $email,
                     'username' => $username,
@@ -206,15 +291,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // STEP 2: INSERT INTO THE LOGIN TABLE
                 // -----------------------------------------
 
-                // Hash the password before storing it.
-                // Never store a user's original password in the database.
-                $hashedPassword = password_hash(
-                    $password,
-                    PASSWORD_DEFAULT
-                );
-
                 // Insert the user's login credentials.
                 // UID is automatically generated by MySQL.
+                // UserPassword contains the hashed password.
                 $loginSql = 'INSERT INTO Login
                              (
                                  LoginUserName,
@@ -239,7 +318,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
 
                 // Retrieve the automatically generated Login UID.
-                // This ID will connect the User and Login tables.
+                // This ID connects the User and Login tables.
                 $uid = (int) $pdo->lastInsertId();
 
                 // -----------------------------------------
@@ -249,6 +328,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Create the relationship between User and Login.
                 // UserEmail references User.Email.
                 // UID references Login.UID.
+                //
+                // This represents a one-to-one relationship.
                 $registerSql = 'INSERT INTO Registers
                                 (
                                     UserEmail,
@@ -269,12 +350,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'uid' => $uid
                 ]);
 
+                // ==========================================
+                // COMPLETE DATABASE TRANSACTION
+                // ==========================================
+
                 // Commit the transaction.
-                // Permanently save all three records.
+                // Permanently save all three database records.
                 $pdo->commit();
 
+                // Mark the account as successfully created.
+                $accountCreated = true;
+
                 // Display a success message.
-                $message = "Account created successfully! Welcome, {$displayName}.";
+                $message = "Account created successfully! Welcome, {$displayName}. You can now sign in.";
+
                 $messageType = 'success';
 
                 // Clear the form after successful registration.
@@ -283,6 +372,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $displayName = '';
                 $dateOfBirth = '';
                 $gender = '';
+                $password = '';
+                $confirmPassword = '';
 
                 // Generate a new security token.
                 $_SESSION['registration_token'] =
@@ -290,6 +381,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
         } catch (PDOException $exception) {
+
+            // ==========================================
+            // DATABASE ERROR HANDLING
+            // ==========================================
 
             // If any INSERT fails, undo the entire transaction.
             // This prevents incomplete accounts from being created.
@@ -304,7 +399,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             } else {
 
-                // Display a general error without exposing database details.
+                // Record the error in the server's error log.
+                error_log(
+                    'Registration database error: '
+                    . $exception->getMessage()
+                );
+
+                // Display a general error without exposing
+                // sensitive database information.
                 $message = 'The account could not be created. Please try again.';
             }
 
@@ -363,136 +465,191 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <?php endif; ?>
 
-    <!--
-        Registration form.
-        POST sends the user's information without placing it in the URL.
-        The form submits to create_user_account.php.
-    -->
-    <form
-        class="form"
-        method="post"
-        action="create_user_account.php"
-    >
+    <!-- ========================================== -->
+    <!-- SUCCESSFUL ACCOUNT REGISTRATION            -->
+    <!-- ========================================== -->
 
-        <!-- Hidden security token for form validation. -->
-        <input
-            type="hidden"
-            name="registration_token"
-            value="<?= h($_SESSION['registration_token']) ?>"
+    <!-- Display sign-in options after registration succeeds. -->
+    <?php if ($accountCreated): ?>
+
+        <div style="margin:24px 0;">
+
+            <!-- Open the sign-in page. -->
+            <a
+                class="green-button"
+                href="sign_in.php"
+            >
+                Sign In to Your Account
+            </a>
+
+        </div>
+
+        <p class="intro">
+            Your account has been saved successfully.
+            Use your registered email address and password
+            to sign in.
+        </p>
+
+    <?php else: ?>
+
+        <!-- ========================================== -->
+        <!-- REGISTRATION FORM                          -->
+        <!-- ========================================== -->
+
+        <!--
+            Registration form.
+            POST sends information without placing it in the URL.
+            The form submits to create_user_account.php.
+        -->
+        <form
+            class="form"
+            method="post"
+            action="create_user_account.php"
         >
 
-        <!-- Email address: primary key of the User table. -->
-        <label for="email">Email Address</label>
+            <!-- Hidden security token for form validation. -->
+            <input
+                type="hidden"
+                name="registration_token"
+                value="<?= h($_SESSION['registration_token']) ?>"
+            >
 
-        <input
-            id="email"
-            name="email"
-            type="email"
-            maxlength="255"
-            value="<?= h($email) ?>"
-            placeholder="example@email.com"
-            autocomplete="email"
-            required
-        >
+            <!-- Email address: primary key of the User table. -->
+            <label for="email">Email Address</label>
 
-        <!-- Username: must be unique. -->
-        <label for="username">Username</label>
+            <input
+                id="email"
+                name="email"
+                type="email"
+                maxlength="255"
+                value="<?= h($email) ?>"
+                placeholder="example@email.com"
+                autocomplete="email"
+                required
+            >
 
-        <input
-            id="username"
-            name="username"
-            type="text"
-            minlength="3"
-            maxlength="50"
-            pattern="[a-zA-Z0-9_]{3,50}"
-            value="<?= h($username) ?>"
-            placeholder="Choose a username"
-            autocomplete="username"
-            required
-        >
+            <!-- Username: must be unique. -->
+            <label for="username">Username</label>
 
-        <!-- Display name stored in the Login table. -->
-        <label for="display_name">Display Name</label>
+            <input
+                id="username"
+                name="username"
+                type="text"
+                minlength="3"
+                maxlength="50"
+                pattern="[a-zA-Z0-9_]{3,50}"
+                value="<?= h($username) ?>"
+                placeholder="Choose a username"
+                autocomplete="username"
+                required
+            >
 
-        <input
-            id="display_name"
-            name="display_name"
-            type="text"
-            maxlength="100"
-            value="<?= h($displayName) ?>"
-            placeholder="Enter your display name"
-            required
-        >
+            <!-- Display name stored in the Login table. -->
+            <label for="display_name">Display Name</label>
 
-        <!-- Optional date of birth. -->
-        <label for="date_of_birth">Date of Birth (Optional)</label>
+            <input
+                id="display_name"
+                name="display_name"
+                type="text"
+                maxlength="100"
+                value="<?= h($displayName) ?>"
+                placeholder="Enter your display name"
+                autocomplete="nickname"
+                required
+            >
 
-        <input
-            id="date_of_birth"
-            name="date_of_birth"
-            type="date"
-            min="1000-01-01"
-            max="<?= date('Y-m-d') ?>"
-            value="<?= h($dateOfBirth) ?>"
-        >
+            <!-- Optional date of birth. -->
+            <label for="date_of_birth">
+                Date of Birth (Optional)
+            </label>
 
-        <!-- Optional gender selection. -->
-        <label for="gender">Gender (Optional)</label>
+            <input
+                id="date_of_birth"
+                name="date_of_birth"
+                type="date"
+                min="1000-01-01"
+                max="<?= date('Y-m-d') ?>"
+                value="<?= h($dateOfBirth) ?>"
+                autocomplete="bday"
+            >
 
-        <select id="gender" name="gender">
+            <!-- Optional gender selection. -->
+            <label for="gender">Gender (Optional)</label>
 
-            <option value="">Choose an option</option>
+            <select id="gender" name="gender">
 
-            <?php foreach (
-                ['Male', 'Female', 'Other', 'Not specified']
-                as $option
-            ): ?>
+                <option value="">Choose an option</option>
 
-                <option
-                    value="<?= h($option) ?>"
-                    <?= $gender === $option ? 'selected' : '' ?>
-                >
-                    <?= h($option) ?>
-                </option>
+                <?php foreach (
+                    ['Male', 'Female', 'Other', 'Not specified']
+                    as $option
+                ): ?>
 
-            <?php endforeach; ?>
+                    <option
+                        value="<?= h($option) ?>"
+                        <?= $gender === $option ? 'selected' : '' ?>
+                    >
+                        <?= h($option) ?>
+                    </option>
 
-        </select>
+                <?php endforeach; ?>
 
-        <!-- Password input hides the characters being typed. -->
-        <label for="password">Password</label>
+            </select>
 
-        <input
-            id="password"
-            name="password"
-            type="password"
-            minlength="8"
-            maxlength="72"
-            placeholder="At least 8 characters"
-            autocomplete="new-password"
-            required
-        >
+            <!-- Password input hides the characters being typed. -->
+            <label for="password">Password</label>
 
-        <!-- Confirm the password to prevent typing mistakes. -->
-        <label for="confirm_password">Confirm Password</label>
+            <input
+                id="password"
+                name="password"
+                type="password"
+                minlength="8"
+                maxlength="72"
+                placeholder="At least 8 characters"
+                autocomplete="new-password"
+                required
+            >
 
-        <input
-            id="confirm_password"
-            name="confirm_password"
-            type="password"
-            minlength="8"
-            maxlength="72"
-            placeholder="Re-enter your password"
-            autocomplete="new-password"
-            required
-        >
+            <!-- Confirm the password to prevent typing mistakes. -->
+            <label for="confirm_password">Confirm Password</label>
 
-        <!-- Submit the registration form. -->
-        <button type="submit">
-            Create Account
-        </button>
+            <input
+                id="confirm_password"
+                name="confirm_password"
+                type="password"
+                minlength="8"
+                maxlength="72"
+                placeholder="Re-enter your password"
+                autocomplete="new-password"
+                required
+            >
 
-    </form>
+            <!-- Submit the registration form. -->
+            <button type="submit">
+                Create Account
+            </button>
+
+        </form>
+
+        <!-- ========================================== -->
+        <!-- EXISTING ACCOUNT SIGN-IN LINK              -->
+        <!-- ========================================== -->
+
+        <!-- Allow existing users to open the sign-in page. -->
+        <p class="intro">
+
+            Already have an account?
+
+            <a
+                href="sign_in.php"
+                style="color:#1ed760; font-weight:bold;"
+            >
+                Sign In
+            </a>
+
+        </p>
+
+    <?php endif; ?>
 
     <!-- Explain how passwords are stored. -->
     <p class="small-note">
@@ -523,7 +680,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     </div>
 
-    <!-- Link to Function 2.2. -->
+    <!-- Link to Function 2.2: Record Song View. -->
     <a
         class="play-control"
         href="record_song_view.php"
