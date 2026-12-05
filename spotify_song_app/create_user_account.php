@@ -5,19 +5,22 @@
 // Developer: Travis Matos
 // Function 2.3: Create User Account
 // SQL Operation: INSERT
-// Purpose: Register a new user and create their login account.
+// Purpose: Register new users, create their login account,
+// and automatically assign a Free subscription.
 
-// Import the database connection, session management,
-// security tokens, and HTML helper functions.
+// Import database connection, session management,
+// subscription helpers, and HTML helper functions.
 require_once __DIR__ . '/db.php';
+
+// Prevent caching of the registration page.
+header('Cache-Control: no-store');
 
 // ==========================================
 // CHECK USER SESSION
 // ==========================================
 
-// If the user is already signed in, return them
-// to the homepage instead of creating another account.
-if (!empty($_SESSION['user_id'])) {
+// Redirect users who are already signed in.
+if (isUserSignedIn()) {
     header('Location: index.php');
     exit;
 }
@@ -26,17 +29,17 @@ if (!empty($_SESSION['user_id'])) {
 // REGISTRATION SECURITY TOKEN
 // ==========================================
 
-// Create a security token to protect the registration
-// form against cross-site request forgery (CSRF).
+// Protect the registration form against CSRF.
 if (empty($_SESSION['registration_token'])) {
-    $_SESSION['registration_token'] = bin2hex(random_bytes(32));
+    $_SESSION['registration_token'] =
+        bin2hex(random_bytes(32));
 }
 
 // ==========================================
 // FORM HELPER FUNCTION
 // ==========================================
 
-// Safely retrieve text submitted through the registration form.
+// Safely retrieve submitted text values.
 function formValue(string $name): string
 {
     $value = $_POST[$name] ?? '';
@@ -48,39 +51,51 @@ function formValue(string $name): string
 // REGISTRATION FORM VARIABLES
 // ==========================================
 
-// Variables used to store the user's information.
 $email = formValue('email');
+
 $username = formValue('username');
+
 $displayName = formValue('display_name');
+
 $dateOfBirth = formValue('date_of_birth');
+
 $gender = formValue('gender');
 
 // Retrieve passwords without removing spaces.
 $password = $_POST['password'] ?? '';
+
 $confirmPassword = $_POST['confirm_password'] ?? '';
 
-// Variables used to display success or error messages.
+// Every newly registered user starts with Free.
+$subscriptionStatus = SUBSCRIPTION_FREE;
+
+// Variables used to display messages.
 $message = '';
+
 $messageType = '';
 
-// Track whether registration was successful.
+// Track successful account registration.
 $accountCreated = false;
 
 // ==========================================
 // PROCESS REGISTRATION FORM
 // ==========================================
 
-// Only create an account when the registration form is submitted.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Retrieve the submitted security token.
     $token = formValue('registration_token');
 
-    // Validate the date of birth if one was provided.
+    // Validate the optional date of birth.
     $birthDate = null;
 
-    if ($dateOfBirth !== '' &&
-        preg_match('/^\d{4}-\d{2}-\d{2}$/D', $dateOfBirth)) {
+    if (
+        $dateOfBirth !== ''
+        && preg_match(
+            '/^\d{4}-\d{2}-\d{2}$/D',
+            $dateOfBirth
+        )
+    ) {
 
         $birthDate = DateTime::createFromFormat(
             '!Y-m-d',
@@ -88,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
     }
 
-    // Allowed gender options.
+    // Supported gender options.
     $allowedGenders = [
         '',
         'Male',
@@ -101,55 +116,93 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // VALIDATE USER INFORMATION
     // ==========================================
 
-    // Check the security token.
-    if (!hash_equals($_SESSION['registration_token'], $token)) {
-
-        $message = 'Invalid form submission. Please try again.';
-        $messageType = 'error';
-
-    // Validate the user's email address.
-    } elseif (
-        !filter_var($email, FILTER_VALIDATE_EMAIL)
-        || strlen($email) > 255
+    // Validate the security token.
+    if (
+        !hash_equals(
+            $_SESSION['registration_token'],
+            $token
+        )
     ) {
 
-        $message = 'Please enter a valid email address.';
+        $message =
+            'Invalid form submission. Please try again.';
+
         $messageType = 'error';
 
-    // Make sure the username meets the database requirements.
-    } elseif (!preg_match('/^[a-zA-Z0-9_]{3,50}$/D', $username)) {
+    // Validate the email address.
+    } elseif (
 
-        $message = 'Username must contain 3-50 letters, numbers, or underscores.';
+        !filter_var($email, FILTER_VALIDATE_EMAIL)
+        || strlen($email) > 255
+
+    ) {
+
+        $message =
+            'Please enter a valid email address.';
+
+        $messageType = 'error';
+
+    // Validate the username.
+    } elseif (
+
+        !preg_match(
+            '/^[a-zA-Z0-9_]{3,50}$/D',
+            $username
+        )
+
+    ) {
+
+        $message =
+            'Username must contain 3-50 letters, '
+            . 'numbers, or underscores.';
+
         $messageType = 'error';
 
     // Validate the display name.
-    } elseif ($displayName === '' || mb_strlen($displayName) > 100) {
+    } elseif (
 
-        $message = 'Please enter a display name of up to 100 characters.';
+        $displayName === ''
+        || mb_strlen($displayName) > 100
+
+    ) {
+
+        $message =
+            'Please enter a display name of up to '
+            . '100 characters.';
+
         $messageType = 'error';
 
     // Validate the password.
     } elseif (
+
         !is_string($password)
         || strlen($password) < 8
         || strlen($password) > 72
         || str_contains($password, "\0")
+
     ) {
 
-        $message = 'Password must contain between 8 and 72 bytes and no null characters.';
+        $message =
+            'Password must contain between 8 and '
+            . '72 bytes and no null characters.';
+
         $messageType = 'error';
 
-    // Make sure both passwords match.
+    // Verify that both passwords match.
     } elseif (
+
         !is_string($confirmPassword)
         || $password !== $confirmPassword
+
     ) {
 
         $message = 'Passwords do not match.';
+
         $messageType = 'error';
 
-    // Make sure the date of birth is valid and not in the future.
+    // Validate the date of birth.
     } elseif (
+
         $dateOfBirth !== ''
         && (
             !$birthDate
@@ -157,33 +210,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             || $dateOfBirth < '1000-01-01'
             || $birthDate > new DateTime('today')
         )
+
     ) {
 
-        $message = 'Please enter a valid date of birth.';
+        $message =
+            'Please enter a valid date of birth.';
+
         $messageType = 'error';
 
-    // Make sure the selected gender is valid.
-    } elseif (!in_array($gender, $allowedGenders, true)) {
+    // Validate the gender selection.
+    } elseif (
 
-        $message = 'Please select a valid gender.';
+        !in_array(
+            $gender,
+            $allowedGenders,
+            true
+        )
+
+    ) {
+
+        $message =
+            'Please select a valid gender.';
+
         $messageType = 'error';
 
     } else {
 
-        // Create a variable for the database connection.
+        // Initialize the database connection.
         $pdo = null;
 
         try {
 
-            // Establish a connection to the MySQL database.
+            // Connect to the MySQL database.
             $pdo = getDatabaseConnection();
 
             // ==========================================
             // CHECK FOR DUPLICATE ACCOUNTS
             // ==========================================
 
-            // Check whether the email or username already exists.
-            // Prepared statements protect against SQL injection.
+            // Check whether the email or username exists.
             $checkUser = $pdo->prepare(
                 'SELECT Email
                  FROM `User`
@@ -192,19 +257,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  LIMIT 1'
             );
 
-            // Execute the duplicate account check.
             $checkUser->execute([
+
                 'email' => $email,
+
                 'username' => $username
+
             ]);
 
-            // Check whether a matching user was found.
             $existingUser = $checkUser->fetch();
 
-            // Close the statement before executing another query.
             $checkUser->closeCursor();
 
-            // Check the Login table for an existing username.
+            // Check the Login table for duplicate usernames.
             $checkLogin = $pdo->prepare(
                 'SELECT UID
                  FROM Login
@@ -213,18 +278,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
 
             $checkLogin->execute([
+
                 'username' => $username
+
             ]);
 
-            // Check whether a matching login was found.
             $existingLogin = $checkLogin->fetch();
 
             $checkLogin->closeCursor();
 
-            // Prevent duplicate email addresses and usernames.
+            // Prevent duplicate accounts.
             if ($existingUser || $existingLogin) {
 
-                $message = 'An account with that email or username already exists.';
+                $message =
+                    'An account with that email or '
+                    . 'username already exists.';
+
                 $messageType = 'error';
 
             } else {
@@ -233,11 +302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // PASSWORD HASHING
                 // ==========================================
 
-                // Hash the password before storing it.
-                // Never store a user's original password.
-                //
-                // password_verify() in sign_in.php will compare
-                // the entered password against this stored hash.
+                // Never store the original password.
                 $hashedPassword = password_hash(
                     $password,
                     PASSWORD_DEFAULT
@@ -247,24 +312,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // START DATABASE TRANSACTION
                 // ==========================================
 
-                // All three INSERT statements must succeed together.
-                // If one fails, the transaction is rolled back.
+                // All three INSERT operations must succeed.
                 $pdo->beginTransaction();
 
-                // -----------------------------------------
-                // STEP 1: INSERT INTO THE USER TABLE
-                // -----------------------------------------
+                // ==========================================
+                // STEP 1: INSERT INTO USER TABLE
+                // ==========================================
 
-                // Insert the user's personal information.
-                // Email is the primary key of the User table.
-                // CURRENT_DATE sets the registration date.
+                // Email is the primary key.
+                // RegistrationDate uses the current date.
+                // Subscription_Status automatically starts
+                // as Free for every newly registered user.
+
                 $userSql = 'INSERT INTO `User`
                             (
                                 Email,
                                 Username,
                                 DateOfBirth,
                                 Gender,
-                                RegistrationDate
+                                RegistrationDate,
+                                Subscription_Status
                             )
                             VALUES
                             (
@@ -272,28 +339,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 :username,
                                 :date_of_birth,
                                 :gender,
-                                CURRENT_DATE
+                                CURRENT_DATE,
+                                :subscription_status
                             )';
 
                 // Prepare the INSERT statement.
-                $userStatement = $pdo->prepare($userSql);
+                $userStatement =
+                    $pdo->prepare($userSql);
 
-                // Execute the statement using submitted information.
-                // Optional fields are stored as NULL when empty.
+                // Execute using validated information.
                 $userStatement->execute([
+
                     'email' => $email,
+
                     'username' => $username,
-                    'date_of_birth' => $dateOfBirth ?: null,
-                    'gender' => $gender ?: null
+
+                    'date_of_birth' =>
+                        $dateOfBirth ?: null,
+
+                    'gender' =>
+                        $gender ?: null,
+
+                    'subscription_status' =>
+                        SUBSCRIPTION_FREE
+
                 ]);
 
-                // -----------------------------------------
-                // STEP 2: INSERT INTO THE LOGIN TABLE
-                // -----------------------------------------
+                // ==========================================
+                // STEP 2: INSERT INTO LOGIN TABLE
+                // ==========================================
 
-                // Insert the user's login credentials.
-                // UID is automatically generated by MySQL.
-                // UserPassword contains the hashed password.
+                // UID is automatically generated.
+                // UserPassword stores the password hash.
+
                 $loginSql = 'INSERT INTO Login
                              (
                                  LoginUserName,
@@ -307,29 +385,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                  :display_name
                              )';
 
-                // Prepare the Login INSERT statement.
-                $loginStatement = $pdo->prepare($loginSql);
+                $loginStatement =
+                    $pdo->prepare($loginSql);
 
-                // Execute the statement using the hashed password.
                 $loginStatement->execute([
+
                     'username' => $username,
+
                     'password' => $hashedPassword,
+
                     'display_name' => $displayName
+
                 ]);
 
-                // Retrieve the automatically generated Login UID.
-                // This ID connects the User and Login tables.
+                // Retrieve the generated Login UID.
                 $uid = (int) $pdo->lastInsertId();
 
-                // -----------------------------------------
-                // STEP 3: INSERT INTO THE REGISTERS TABLE
-                // -----------------------------------------
+                if ($uid <= 0) {
 
-                // Create the relationship between User and Login.
+                    throw new RuntimeException(
+                        'Unable to create the login account.'
+                    );
+                }
+
+                // ==========================================
+                // STEP 3: INSERT INTO REGISTERS TABLE
+                // ==========================================
+
+                // Registers connects the User and Login tables.
+                //
                 // UserEmail references User.Email.
                 // UID references Login.UID.
                 //
-                // This represents a one-to-one relationship.
+                // This creates a one-to-one relationship.
+
                 $registerSql = 'INSERT INTO Registers
                                 (
                                     UserEmail,
@@ -341,78 +430,108 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     :uid
                                 )';
 
-                // Prepare the relationship INSERT statement.
-                $registerStatement = $pdo->prepare($registerSql);
+                $registerStatement =
+                    $pdo->prepare($registerSql);
 
-                // Connect the newly created user to their login account.
                 $registerStatement->execute([
+
                     'email' => $email,
+
                     'uid' => $uid
+
                 ]);
 
                 // ==========================================
                 // COMPLETE DATABASE TRANSACTION
                 // ==========================================
 
-                // Commit the transaction.
-                // Permanently save all three database records.
+                // Save all three database records.
                 $pdo->commit();
 
-                // Mark the account as successfully created.
+                // Mark registration as successful.
                 $accountCreated = true;
 
-                // Display a success message.
-                $message = "Account created successfully! Welcome, {$displayName}. You can now sign in.";
+                // Display the successful registration message.
+                $message =
+                    "Account created successfully! "
+                    . "Welcome, {$displayName}. "
+                    . "Your Free subscription is now active.";
 
                 $messageType = 'success';
 
-                // Clear the form after successful registration.
+                // ==========================================
+                // CLEAR REGISTRATION FORM
+                // ==========================================
+
                 $email = '';
+
                 $username = '';
+
                 $displayName = '';
+
                 $dateOfBirth = '';
+
                 $gender = '';
+
                 $password = '';
+
                 $confirmPassword = '';
 
-                // Generate a new security token.
+                // Refresh the registration security token.
                 $_SESSION['registration_token'] =
                     bin2hex(random_bytes(32));
+
             }
 
-        } catch (PDOException $exception) {
+        } catch (Throwable $exception) {
 
             // ==========================================
             // DATABASE ERROR HANDLING
             // ==========================================
 
-            // If any INSERT fails, undo the entire transaction.
-            // This prevents incomplete accounts from being created.
-            if ($pdo !== null && $pdo->inTransaction()) {
+            // Undo incomplete database changes.
+            if (
+                $pdo instanceof PDO
+                && $pdo->inTransaction()
+            ) {
+
                 $pdo->rollBack();
             }
 
             // Check whether a duplicate record caused the error.
-            if ((int) ($exception->errorInfo[1] ?? 0) === 1062) {
+            if (
 
-                $message = 'That email or username is already registered.';
+                $exception instanceof PDOException
+                && (int) (
+                    $exception->errorInfo[1] ?? 0
+                ) === 1062
+
+            ) {
+
+                $message =
+                    'That email or username is already registered.';
 
             } else {
 
-                // Record the error in the server's error log.
+                // Record the technical error in the server log.
                 error_log(
-                    'Registration database error: '
+                    'Registration error: '
                     . $exception->getMessage()
                 );
 
-                // Display a general error without exposing
-                // sensitive database information.
-                $message = 'The account could not be created. Please try again.';
+                // Do not expose database details to users.
+                $message =
+                    'The account could not be created. '
+                    . 'Please try again.';
+
             }
 
             $messageType = 'error';
         }
     }
+
+    // Never retain submitted passwords unnecessarily.
+    unset($password, $confirmPassword);
 }
 ?>
 
@@ -421,17 +540,144 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <head>
 
-    <!-- Allow special characters to display correctly. -->
     <meta charset="utf-8">
 
-    <!-- Make the website responsive. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    >
 
-    <!-- Title displayed in the browser tab. -->
     <title>Create Account | Spotify</title>
 
-    <!-- Import the existing Spotify stylesheet. -->
+    <!-- Import the team's existing stylesheet. -->
     <link rel="stylesheet" href="style.css">
+
+    <style>
+
+        .registration-membership {
+            background: #181818;
+            border: 1px solid #333;
+            border-radius: 12px;
+            padding: 22px;
+            margin: 22px 0;
+            color: #fff;
+        }
+
+        .registration-membership h2 {
+            margin-top: 0;
+            font-size: 21px;
+        }
+
+        .registration-plan {
+            background: #242424;
+            border: 1px solid #1ed760;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 15px;
+        }
+
+        .registration-plan h3 {
+            margin-top: 0;
+            color: #1ed760;
+        }
+
+        .registration-price {
+            font-size: 30px;
+            font-weight: bold;
+            margin: 12px 0;
+        }
+
+        .registration-plan p {
+            color: #b3b3b3;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .registration-badge {
+            display: inline-block;
+            background: #1ed760;
+            color: #000;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 12px;
+        }
+
+        .registration-features {
+            list-style: none;
+            padding: 0;
+            margin: 15px 0;
+        }
+
+        .registration-features li {
+            padding: 7px 0;
+            color: #ddd;
+            font-size: 14px;
+        }
+
+        .registration-check {
+            color: #1ed760;
+            font-weight: bold;
+            margin-right: 8px;
+        }
+
+        .registration-upgrade {
+            color: #b3b3b3;
+            font-size: 13px;
+            line-height: 1.6;
+            margin-top: 15px;
+        }
+
+        .registration-success {
+            background: #183326;
+            border: 1px solid #1ed760;
+            border-radius: 12px;
+            padding: 25px;
+            margin: 25px 0;
+            text-align: center;
+            color: #fff;
+        }
+
+        .registration-success-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 65px;
+            height: 65px;
+            border-radius: 50%;
+            background: #1ed760;
+            color: #000;
+            font-size: 35px;
+            font-weight: bold;
+            margin: 0 auto 18px;
+        }
+
+        .registration-success h2 {
+            color: #1ed760;
+        }
+
+        .registration-success p {
+            color: #ddd;
+            line-height: 1.6;
+        }
+
+        .registration-signin-button {
+            display: inline-block;
+            background: #1ed760;
+            color: #000;
+            border-radius: 30px;
+            padding: 14px 25px;
+            font-weight: bold;
+            text-decoration: none;
+            margin-top: 15px;
+        }
+
+        .registration-signin-button:hover {
+            background: #3be477;
+        }
+
+    </style>
 
 </head>
 
@@ -440,27 +686,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!-- Import the shared navigation menu. -->
 <?php require __DIR__ . '/navigation.php'; ?>
 
-<!-- Main content of the registration page. -->
+<!-- ========================================== -->
+<!-- MAIN REGISTRATION PAGE                     -->
+<!-- ========================================== -->
+
 <main class="container narrow">
 
-    <!-- Return to the main Spotify homepage. -->
+    <!-- Return to the homepage. -->
     <a class="back-link" href="index.php">
+
         ← Song Library
+
     </a>
 
-    <!-- Registration page heading. -->
+    <!-- Main registration heading. -->
     <h1>Create Your Account</h1>
 
-    <!-- Explain the purpose of the registration page. -->
     <p class="intro">
-        Create an account to start building your music library.
+
+        Create an account to start building your
+        music library and enjoy Spotify Free.
+
     </p>
 
-    <!-- Display a success or error message when available. -->
+    <!-- ========================================== -->
+    <!-- DISPLAY SUCCESS OR ERROR MESSAGES          -->
+    <!-- ========================================== -->
+
     <?php if ($message !== ''): ?>
 
-        <p class="status <?= h($messageType) ?>">
+        <p
+            class="status <?= h($messageType) ?>"
+            role="<?= $messageType === 'error' ? 'alert' : 'status' ?>"
+        >
+
             <?= h($message) ?>
+
         </p>
 
     <?php endif; ?>
@@ -469,26 +730,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- SUCCESSFUL ACCOUNT REGISTRATION            -->
     <!-- ========================================== -->
 
-    <!-- Display sign-in options after registration succeeds. -->
     <?php if ($accountCreated): ?>
 
-        <div style="margin:24px 0;">
+        <section class="registration-success">
 
-            <!-- Open the sign-in page. -->
+            <div class="registration-success-icon">
+
+                ✓
+
+            </div>
+
+            <h2>Account Created Successfully!</h2>
+
+            <p>
+
+                Your account has been saved to the database.
+
+            </p>
+
+            <span class="registration-badge">
+
+                FREE MEMBERSHIP ACTIVE
+
+            </span>
+
+            <h3>Spotify Free</h3>
+
+            <p class="registration-price">
+
+                $0.00
+
+            </p>
+
+            <p>
+
+                Your Free subscription has been
+                automatically activated.
+
+            </p>
+
+            <p>
+
+                Sign in using your registered email address
+                and password to access your account.
+
+            </p>
+
+            <p>
+
+                You can upgrade to Premium at any time
+                using the Subscription tab.
+
+            </p>
+
             <a
-                class="green-button"
+                class="registration-signin-button"
                 href="sign_in.php"
             >
+
                 Sign In to Your Account
+
             </a>
 
-        </div>
-
-        <p class="intro">
-            Your account has been saved successfully.
-            Use your registered email address and password
-            to sign in.
-        </p>
+        </section>
 
     <?php else: ?>
 
@@ -496,26 +800,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- REGISTRATION FORM                          -->
         <!-- ========================================== -->
 
-        <!--
-            Registration form.
-            POST sends information without placing it in the URL.
-            The form submits to create_user_account.php.
-        -->
         <form
             class="form"
             method="post"
             action="create_user_account.php"
         >
 
-            <!-- Hidden security token for form validation. -->
+            <!-- Hidden registration security token. -->
             <input
                 type="hidden"
                 name="registration_token"
                 value="<?= h($_SESSION['registration_token']) ?>"
             >
 
-            <!-- Email address: primary key of the User table. -->
-            <label for="email">Email Address</label>
+            <!-- ========================================== -->
+            <!-- EMAIL ADDRESS                              -->
+            <!-- ========================================== -->
+
+            <label for="email">
+
+                Email Address
+
+            </label>
 
             <input
                 id="email"
@@ -528,8 +834,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 required
             >
 
-            <!-- Username: must be unique. -->
-            <label for="username">Username</label>
+            <small style="color:#b3b3b3;">
+
+                Use an email address you can access to
+                receive Premium confirmation emails.
+
+            </small>
+
+            <!-- ========================================== -->
+            <!-- USERNAME                                   -->
+            <!-- ========================================== -->
+
+            <label for="username">
+
+                Username
+
+            </label>
 
             <input
                 id="username"
@@ -544,8 +864,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 required
             >
 
-            <!-- Display name stored in the Login table. -->
-            <label for="display_name">Display Name</label>
+            <!-- ========================================== -->
+            <!-- DISPLAY NAME                               -->
+            <!-- ========================================== -->
+
+            <label for="display_name">
+
+                Display Name
+
+            </label>
 
             <input
                 id="display_name"
@@ -558,9 +885,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 required
             >
 
-            <!-- Optional date of birth. -->
+            <!-- ========================================== -->
+            <!-- DATE OF BIRTH                              -->
+            <!-- ========================================== -->
+
             <label for="date_of_birth">
+
                 Date of Birth (Optional)
+
             </label>
 
             <input
@@ -573,15 +905,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 autocomplete="bday"
             >
 
-            <!-- Optional gender selection. -->
-            <label for="gender">Gender (Optional)</label>
+            <!-- ========================================== -->
+            <!-- GENDER                                     -->
+            <!-- ========================================== -->
+
+            <label for="gender">
+
+                Gender (Optional)
+
+            </label>
 
             <select id="gender" name="gender">
 
-                <option value="">Choose an option</option>
+                <option value="">
+
+                    Choose an option
+
+                </option>
 
                 <?php foreach (
-                    ['Male', 'Female', 'Other', 'Not specified']
+                    [
+                        'Male',
+                        'Female',
+                        'Other',
+                        'Not specified'
+                    ]
                     as $option
                 ): ?>
 
@@ -589,15 +937,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         value="<?= h($option) ?>"
                         <?= $gender === $option ? 'selected' : '' ?>
                     >
+
                         <?= h($option) ?>
+
                     </option>
 
                 <?php endforeach; ?>
 
             </select>
 
-            <!-- Password input hides the characters being typed. -->
-            <label for="password">Password</label>
+            <!-- ========================================== -->
+            <!-- PASSWORD                                   -->
+            <!-- ========================================== -->
+
+            <label for="password">
+
+                Password
+
+            </label>
 
             <input
                 id="password"
@@ -610,8 +967,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 required
             >
 
-            <!-- Confirm the password to prevent typing mistakes. -->
-            <label for="confirm_password">Confirm Password</label>
+            <!-- ========================================== -->
+            <!-- CONFIRM PASSWORD                           -->
+            <!-- ========================================== -->
+
+            <label for="confirm_password">
+
+                Confirm Password
+
+            </label>
 
             <input
                 id="confirm_password"
@@ -624,9 +988,105 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 required
             >
 
+            <!-- ========================================== -->
+            <!-- DEFAULT SUBSCRIPTION INFORMATION           -->
+            <!-- ========================================== -->
+
+            <section class="registration-membership">
+
+                <h2>Your Starting Subscription</h2>
+
+                <div class="registration-plan">
+
+                    <span class="registration-badge">
+
+                        INCLUDED WITH YOUR ACCOUNT
+
+                    </span>
+
+                    <h3>Spotify Free</h3>
+
+                    <div class="registration-price">
+
+                        $0.00
+
+                    </div>
+
+                    <p>
+
+                        No payment information required.
+
+                    </p>
+
+                    <ul class="registration-features">
+
+                        <li>
+
+                            <span class="registration-check">✓</span>
+
+                            Browse the music library
+
+                        </li>
+
+                        <li>
+
+                            <span class="registration-check">✓</span>
+
+                            Search songs and artists
+
+                        </li>
+
+                        <li>
+
+                            <span class="registration-check">✓</span>
+
+                            Create and manage playlists
+
+                        </li>
+
+                        <li>
+
+                            <span class="registration-check">✓</span>
+
+                            Save favorite genres
+
+                        </li>
+
+                        <li>
+
+                            <span class="registration-check">✓</span>
+
+                            Manage your subscription
+
+                        </li>
+
+                    </ul>
+
+                </div>
+
+                <p class="registration-upgrade">
+
+                    <strong style="color:#1ed760;">
+
+                        Want Premium?
+
+                    </strong>
+
+                    Upgrade after signing in for a simulated
+                    price of $<?= h(PREMIUM_PRICE) ?> per month.
+
+                    All payments are educational demonstrations.
+                    No real money will be charged.
+
+                </p>
+
+            </section>
+
             <!-- Submit the registration form. -->
             <button type="submit">
-                Create Account
+
+                Create Free Account
+
             </button>
 
         </form>
@@ -635,7 +1095,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- EXISTING ACCOUNT SIGN-IN LINK              -->
         <!-- ========================================== -->
 
-        <!-- Allow existing users to open the sign-in page. -->
         <p class="intro">
 
             Already have an account?
@@ -644,21 +1103,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 href="sign_in.php"
                 style="color:#1ed760; font-weight:bold;"
             >
+
                 Sign In
+
             </a>
 
         </p>
 
     <?php endif; ?>
 
-    <!-- Explain how passwords are stored. -->
+    <!-- Password security information. -->
     <p class="small-note">
-        Your password is securely hashed before being stored.
+
+        Your password is securely hashed before
+        being stored in the database.
+
     </p>
 
-    <!-- Display the developer responsible for this function. -->
+    <!-- Developer information. -->
     <p class="intro">
+
         Function 2.3 — Developed by Travis Matos
+
     </p>
 
 </main>
@@ -666,16 +1132,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!-- Close the app layout opened by navigation.php. -->
 </div>
 
-<!-- Existing Spotify-style footer. -->
+<!-- ========================================== -->
+<!-- SPOTIFY MUSIC PLAYER FOOTER                -->
+<!-- ========================================== -->
+
 <footer class="player">
 
     <div class="player-track">
 
-        <span class="mini-cover heart">♫</span>
+        <span class="mini-cover heart">
+
+            ♫
+
+        </span>
 
         <div>
+
             <strong>Music Library</strong>
-            <small>Class demo · No audio streaming</small>
+
+            <small>
+
+                Class demo · No audio streaming
+
+            </small>
+
         </div>
 
     </div>
@@ -686,7 +1166,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         href="record_song_view.php"
         aria-label="Record a play"
     >
+
         ▶
+
     </a>
 
     <!-- Link to the playlist page. -->
@@ -694,7 +1176,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         class="player-right"
         href="view_playlist_songs.php"
     >
+
         View Playlists
+
     </a>
 
 </footer>

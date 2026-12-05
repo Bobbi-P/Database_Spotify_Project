@@ -5,12 +5,15 @@
 // Developer: Travis Matos
 // Function: User Sign In
 // SQL Operation: SELECT
-// Purpose: Allow registered users to sign in
-// using their email address and password.
+// Purpose: Allow registered users to sign in and
+// retrieve their current Free or Premium subscription.
 
 // Import database connection, session management,
-// security tokens, and HTML helper functions.
+// subscription functions, and HTML helper functions.
 require_once __DIR__ . '/db.php';
+
+// Prevent caching of the sign-in page.
+header('Cache-Control: no-store');
 
 // ==========================================
 // CHECK EXISTING USER SESSION
@@ -18,9 +21,9 @@ require_once __DIR__ . '/db.php';
 
 // The session is automatically started by db.php.
 
-// If the user is already signed in,
-// redirect them to the Spotify homepage.
-if (!empty($_SESSION['user_id'])) {
+// Redirect users who are already signed in.
+if (isUserSignedIn()) {
+
     header('Location: index.php');
     exit;
 }
@@ -29,10 +32,12 @@ if (!empty($_SESSION['user_id'])) {
 // SIGN-IN SECURITY TOKEN
 // ==========================================
 
-// Generate a security token to protect the sign-in form
-// against cross-site request forgery (CSRF).
+// Generate a security token to protect the sign-in
+// form against cross-site request forgery (CSRF).
 if (empty($_SESSION['login_token'])) {
-    $_SESSION['login_token'] = bin2hex(random_bytes(32));
+
+    $_SESSION['login_token'] =
+        bin2hex(random_bytes(32));
 }
 
 // ==========================================
@@ -42,22 +47,20 @@ if (empty($_SESSION['login_token'])) {
 // Store the email entered by the user.
 $email = '';
 
-// Store any error messages.
+// Store error messages.
 $message = '';
 
 // ==========================================
 // PROCESS SIGN-IN FORM
 // ==========================================
 
-// Only process the form when the user clicks Sign In.
-// POST prevents credentials from appearing in the URL.
+// Only process submitted POST requests.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Retrieve the submitted email address.
-    // trim() removes unnecessary spaces.
-    // is_string() ensures the submitted value is text.
     $email = is_string($_POST['email'] ?? null)
-        ? trim($_POST['email']) : '';
+        ? trim($_POST['email'])
+        : '';
 
     // Retrieve the password without removing spaces.
     $password = $_POST['password'] ?? '';
@@ -72,40 +75,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Verify that the submitted security token
     // matches the token stored in the session.
     if (
-        !is_string($token) ||
-        !hash_equals($_SESSION['login_token'], $token)
+        !is_string($token)
+        || !hash_equals(
+            $_SESSION['login_token'],
+            $token
+        )
     ) {
 
-        // Reject an invalid form submission.
-        $message = 'Invalid form submission. Please try again.';
+        $message =
+            'Invalid form submission. Please try again.';
 
     } elseif (
-        !filter_var($email, FILTER_VALIDATE_EMAIL) ||
-        strlen($email) > 255 ||
-        !is_string($password) ||
-        $password === '' ||
-        strlen($password) > 72 ||
-        str_contains($password, "\0")
+
+        !filter_var($email, FILTER_VALIDATE_EMAIL)
+        || strlen($email) > 255
+        || !is_string($password)
+        || $password === ''
+        || strlen($password) > 72
+        || str_contains($password, "\0")
+
     ) {
 
-        // Make sure the email and password are valid.
-        $message = 'Please enter a valid email and password.';
+        $message =
+            'Please enter a valid email and password.';
 
     } else {
 
         try {
 
-            // Establish a connection to the MySQL database.
+            // Establish a connection to MySQL.
             $pdo = getDatabaseConnection();
 
             // ==========================================
             // SQL SELECT OPERATION
             // ==========================================
 
-            // SELECT retrieves the registered user's information.
-            //
             // User table:
-            // Contains the email address and username.
+            // Contains the email, username, and subscription.
             //
             // Login table:
             // Contains the UID, password hash, and display name.
@@ -114,105 +120,152 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Connects the User and Login tables.
             //
             // JOIN combines information from all three tables.
-            // WHERE searches for the submitted email address.
-            // LIMIT 1 returns a maximum of one matching account.
 
             $sql = 'SELECT
+
                         u.Email,
                         u.Username,
+                        u.Subscription_Status,
                         l.UID,
                         l.UserPassword,
                         l.DisplayName
+
                     FROM `User` u
+
                     JOIN Registers r
                         ON u.Email = r.UserEmail
+
                     JOIN Login l
                         ON r.UID = l.UID
+
                     WHERE u.Email = :email
+
                     LIMIT 1';
 
             // Prepare the SQL statement.
-            // Prepared statements help prevent SQL injection.
+            // Prepared statements prevent SQL injection
+            // through the submitted email parameter.
             $statement = $pdo->prepare($sql);
 
-            // Execute the SELECT statement using
-            // the email address entered by the user.
+            // Execute the SELECT statement.
             $statement->execute([
+
                 'email' => $email
+
             ]);
 
             // Retrieve the matching account.
-            // If no account exists, fetch() returns false.
             $user = $statement->fetch();
 
-            // Close the completed database statement.
+            // Close the database statement.
             $statement->closeCursor();
 
             // ==========================================
             // PASSWORD VERIFICATION
             // ==========================================
 
-            // Check whether the account exists.
-            //
-            // password_verify() compares the entered password
-            // with the password hash stored in the Login table.
-            //
-            // The original password is never stored as plain text.
-
+            // Compare the entered password against
+            // the password hash stored in MySQL.
             if (
-                $user &&
-                password_verify($password, $user['UserPassword'])
+
+                $user
+                && password_verify(
+                    $password,
+                    $user['UserPassword']
+                )
+
             ) {
+
+                // ==========================================
+                // RETRIEVE SUBSCRIPTION STATUS
+                // ==========================================
+
+                // Retrieve the user's current membership.
+                $subscriptionStatus =
+                    $user['Subscription_Status'];
+
+                // Only recognize supported subscription plans.
+                // Do not grant Premium access to unknown values.
+                if (
+                    !in_array(
+                        $subscriptionStatus,
+                        [
+                            SUBSCRIPTION_FREE,
+                            SUBSCRIPTION_PREMIUM
+                        ],
+                        true
+                    )
+                ) {
+
+                    $subscriptionStatus =
+                        SUBSCRIPTION_FREE;
+                }
 
                 // ==========================================
                 // SECURE SESSION INITIALIZATION
                 // ==========================================
 
-                // Generate a new session ID after successful login.
+                // Generate a new session ID after login.
                 // This helps prevent session fixation attacks.
                 if (!session_regenerate_id(true)) {
+
                     throw new RuntimeException(
                         'Unable to regenerate session ID.'
                     );
                 }
+
+                // Remove previous session information.
+                $_SESSION = [];
 
                 // ==========================================
                 // SAVE USER SESSION INFORMATION
                 // ==========================================
 
                 // Store the user's unique Login ID.
-                $_SESSION['user_id'] = (int) $user['UID'];
+                $_SESSION['user_id'] =
+                    (int) $user['UID'];
 
                 // Store the registered email address.
-                $_SESSION['user_email'] = $user['Email'];
+                $_SESSION['user_email'] =
+                    $user['Email'];
 
                 // Store the registered username.
-                $_SESSION['username'] = $user['Username'];
+                $_SESSION['username'] =
+                    $user['Username'];
 
                 // Store the display name.
-                // Use the username if the display name is empty.
                 $_SESSION['display_name'] =
-                    $user['DisplayName'] ?: $user['Username'];
+                    $user['DisplayName']
+                    ?: $user['Username'];
 
-                // The homepage and navigation menu use these
-                // session variables to display the user's name.
+                // Store the current subscription status.
+                $_SESSION['subscription_status'] =
+                    $subscriptionStatus;
+
+                // The homepage and navigation menu use
+                // these values to display the user's account
+                // and current Free or Premium membership.
 
                 // ==========================================
                 // REFRESH SECURITY TOKENS
                 // ==========================================
 
-                // Generate a new security token for signing out.
+                // Generate a new sign-out security token.
                 $_SESSION['logout_token'] =
                     bin2hex(random_bytes(32));
 
-                // Remove security tokens from the previous session.
-                unset(
-                    $_SESSION['login_token'],
-                    $_SESSION['registration_token']
-                );
+                // Generate a new subscription security token.
+                refreshSubscriptionToken();
+
+                // Generate a new transaction security token.
+                $_SESSION['transaction_token'] =
+                    bin2hex(random_bytes(32));
+
+                // Remove any previous subscription receipt.
+                unset($_SESSION['subscription_result']);
 
                 // Clear the password variable.
-                // Passwords should never be saved in the session.
+                // Passwords must never be saved in sessions.
                 $password = '';
 
                 // ==========================================
@@ -222,22 +275,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Save the updated session information.
                 session_write_close();
 
-                // Redirect the user to the Spotify homepage.
-                // HTTP 303 prevents the login form from being
-                // submitted again during the redirect.
-                header('Location: index.php', true, 303);
+                // Redirect to the homepage.
+                // HTTP 303 prevents duplicate form submissions.
+                header(
+                    'Location: index.php',
+                    true,
+                    303
+                );
 
-                // Stop executing the current PHP file.
                 exit;
 
             } else {
 
-                // Display a general error if the email
-                // or password is incorrect.
-                //
-                // This avoids revealing whether a particular
-                // email address is registered.
-                $message = 'Incorrect email or password.';
+                // Display a general authentication error.
+                // This avoids revealing whether an email
+                // address is registered.
+                $message =
+                    'Incorrect email or password.';
+
             }
 
         } catch (PDOException $exception) {
@@ -252,9 +307,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . $exception->getMessage()
             );
 
-            // Display a general error without exposing
-            // sensitive database information.
-            $message = 'Unable to sign in. Please try again.';
+            // Display a safe error message.
+            $message =
+                'Unable to sign in. Please try again.';
 
         } catch (RuntimeException $exception) {
 
@@ -264,9 +319,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . $exception->getMessage()
             );
 
-            $message = 'Unable to start your session. Please try again.';
+            $message =
+                'Unable to start your session. Please try again.';
+
         }
     }
+
+    // Clear the submitted password after processing.
+    unset($password);
 }
 ?>
 
@@ -275,19 +335,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <head>
 
-    <!-- Allow special characters to display correctly. -->
     <meta charset="utf-8">
 
-    <!-- Make the website responsive on different screen sizes. -->
     <meta
         name="viewport"
         content="width=device-width, initial-scale=1"
     >
 
-    <!-- Display the page title in the browser tab. -->
     <title>Sign In | Spotify</title>
 
-    <!-- Import the team's existing Spotify stylesheet. -->
+    <!-- Import the team's existing stylesheet. -->
     <link rel="stylesheet" href="style.css">
 
 </head>
@@ -308,24 +365,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ← Song Library
     </a>
 
-    <!-- Main heading of the sign-in page. -->
+    <!-- Main heading. -->
     <h1>Sign In to Spotify</h1>
 
-    <!-- Explain the purpose of the page. -->
     <p class="intro">
-        Welcome back! Sign in to access your music account.
+
+        Welcome back! Sign in to access your music
+        account and manage your subscription.
+
     </p>
 
     <!-- ========================================== -->
     <!-- DISPLAY ERROR MESSAGES                     -->
     <!-- ========================================== -->
 
-    <!-- Check whether an error message exists. -->
     <?php if ($message !== ''): ?>
 
-        <!-- Display the error message safely using h(). -->
         <p class="status error" role="alert">
+
             <?= h($message) ?>
+
         </p>
 
     <?php endif; ?>
@@ -334,17 +393,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- USER SIGN-IN FORM                          -->
     <!-- ========================================== -->
 
-    <!--
-        POST sends the email and password in the request body.
-        The form submits to sign_in.php.
-    -->
     <form
         class="form"
         method="post"
         action="sign_in.php"
     >
 
-        <!-- Hidden security token used to validate the form. -->
+        <!-- Hidden sign-in security token. -->
         <input
             type="hidden"
             name="login_token"
@@ -355,14 +410,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- EMAIL ADDRESS INPUT                        -->
         <!-- ========================================== -->
 
-        <!-- Label for the email input field. -->
-        <label for="email">Email Address</label>
+        <label for="email">
+            Email Address
+        </label>
 
-        <!--
-            Allow the user to enter their registered email.
-            maxlength matches the User table's Email column.
-            required prevents an empty submission.
-        -->
         <input
             id="email"
             name="email"
@@ -378,14 +429,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <!-- PASSWORD INPUT                             -->
         <!-- ========================================== -->
 
-        <!-- Label for the password input field. -->
-        <label for="password">Password</label>
+        <label for="password">
+            Password
+        </label>
 
-        <!--
-            Allow the user to enter their registered password.
-            type="password" hides the characters being typed.
-            The password is verified against the stored hash.
-        -->
         <input
             id="password"
             name="password"
@@ -396,9 +443,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             required
         >
 
-        <!-- Submit the form and verify the login credentials. -->
+        <!-- Submit the sign-in form. -->
         <button type="submit">
+
             Sign In
+
         </button>
 
     </form>
@@ -407,7 +456,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <!-- CREATE ACCOUNT LINK                        -->
     <!-- ========================================== -->
 
-    <!-- Allow new users to create an account. -->
     <p class="intro">
 
         Don't have an account?
@@ -416,20 +464,153 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             href="create_user_account.php"
             style="color:#1ed760; font-weight:bold;"
         >
+
             Create Account
+
         </a>
 
     </p>
 
-    <!-- Explain how the user's password is protected. -->
+    <!-- ========================================== -->
+    <!-- SUBSCRIPTION INFORMATION                   -->
+    <!-- ========================================== -->
+
+    <section style="
+        background:#181818;
+        border:1px solid #333;
+        border-radius:12px;
+        padding:20px;
+        margin-top:25px;
+        color:#ffffff;
+    ">
+
+        <h2 style="
+            font-size:20px;
+            margin-top:0;
+            margin-bottom:15px;
+        ">
+
+            Your Spotify Membership
+
+        </h2>
+
+        <div style="
+            display:flex;
+            flex-wrap:wrap;
+            gap:15px;
+        ">
+
+            <!-- Free subscription information. -->
+            <div style="
+                flex:1;
+                min-width:160px;
+                background:#242424;
+                border:1px solid #444;
+                border-radius:10px;
+                padding:18px;
+            ">
+
+                <h3 style="margin-top:0;">
+
+                    Spotify Free
+
+                </h3>
+
+                <p style="
+                    font-size:25px;
+                    font-weight:bold;
+                    margin:10px 0;
+                ">
+
+                    $0.00
+
+                </p>
+
+                <p style="
+                    color:#b3b3b3;
+                    font-size:13px;
+                ">
+
+                    Browse music, search songs,
+                    and manage playlists.
+
+                </p>
+
+            </div>
+
+            <!-- Premium subscription information. -->
+            <div style="
+                flex:1;
+                min-width:160px;
+                background:#183326;
+                border:1px solid #1ed760;
+                border-radius:10px;
+                padding:18px;
+            ">
+
+                <h3 style="
+                    color:#1ed760;
+                    margin-top:0;
+                ">
+
+                    ★ Spotify Premium
+
+                </h3>
+
+                <p style="
+                    font-size:25px;
+                    font-weight:bold;
+                    margin:10px 0;
+                ">
+
+                    $<?= h(PREMIUM_PRICE) ?>
+
+                </p>
+
+                <p style="
+                    color:#b3b3b3;
+                    font-size:13px;
+                ">
+
+                    Simulated Premium membership
+                    with payment confirmation.
+
+                </p>
+
+            </div>
+
+        </div>
+
+        <p style="
+            color:#b3b3b3;
+            font-size:13px;
+            line-height:1.6;
+            margin-top:18px;
+        ">
+
+            Sign in to view your current subscription
+            or upgrade your membership.
+
+            All Premium payments are simulated.
+            No real money is charged.
+
+        </p>
+
+    </section>
+
+    <!-- Explain how passwords are protected. -->
     <p class="small-note">
-        Your password is verified against a securely stored
-        password hash.
+
+        Your password is verified against a securely
+        stored password hash.
+
     </p>
 
-    <!-- Display the developer responsible for this function. -->
+    <!-- Developer information. -->
     <p class="intro">
+
         User Sign In — Developed by Travis Matos
+
     </p>
 
 </main>
@@ -443,18 +624,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <footer class="player">
 
-    <!-- Display music library information. -->
     <div class="player-track">
 
-        <!-- Music icon. -->
-        <span class="mini-cover heart">♫</span>
+        <span class="mini-cover heart">
+
+            ♫
+
+        </span>
 
         <div>
 
             <strong>Music Library</strong>
 
             <small>
+
                 Class demo · No audio streaming
+
             </small>
 
         </div>
@@ -467,7 +652,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         href="record_song_view.php"
         aria-label="Record a play"
     >
+
         ▶
+
     </a>
 
     <!-- Link to the playlist page. -->
@@ -475,7 +662,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         class="player-right"
         href="view_playlist_songs.php"
     >
+
         View Playlists
+
     </a>
 
 </footer>

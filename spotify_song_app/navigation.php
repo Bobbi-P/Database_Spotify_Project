@@ -3,18 +3,132 @@
 // Course: CPS 5740
 // Spotify Team Database Project
 // Developer: Travis Matos
-// Purpose: Display the shared navigation menu and
-// manage account navigation for signed-in users.
+// Purpose: Display the shared navigation menu,
+// manage account navigation, and display subscriptions.
 
 // Import the database connection, session management,
-// security tokens, and HTML helper function.
+// security tokens, and HTML helper functions.
 require_once __DIR__ . '/db.php';
 
 // Check whether the user is currently signed in.
-$isSignedIn = !empty($_SESSION['user_id']);
+$isSignedIn = isUserSignedIn();
+
+// Initialize the current subscription.
+$navigationSubscription = null;
+
+// ==========================================
+// RETRIEVE CURRENT SUBSCRIPTION
+// ==========================================
+
+// Retrieve the signed-in user's membership from MySQL.
+// This ensures the displayed membership stays updated
+// after upgrading to Premium or switching to Free.
+if ($isSignedIn) {
+
+    try {
+
+        // Connect to the database.
+        $navigationPdo = getDatabaseConnection();
+
+        // Retrieve the current subscription.
+        $navigationSubscription =
+            getCurrentSubscription($navigationPdo);
+
+    } catch (PDOException $exception) {
+
+        // Record database errors in the server log.
+        error_log($exception->getMessage());
+
+        // Do not interrupt the navigation menu
+        // if the subscription cannot be retrieved.
+        $navigationSubscription = null;
+    }
+}
+
+// Determine whether the Subscription page is active.
+$navigationPage = basename($_SERVER['SCRIPT_NAME'] ?? '');
+
+$subscriptionPageActive = in_array(
+    $navigationPage,
+    [
+        'subscription.php',
+        'subscription_payment.php',
+        'subscription_success.php'
+    ],
+    true
+);
 ?>
 
 <!-- Shared navigation menu used throughout the website. -->
+
+<!-- Subscription navigation styling. -->
+<style>
+
+    .nav-subscription {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px 16px;
+        border: 1px solid #727272;
+        border-radius: 25px;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: bold;
+        white-space: nowrap;
+        transition: 0.2s;
+    }
+
+    .nav-subscription:hover {
+        border-color: #1ed760;
+        color: #1ed760;
+    }
+
+    .nav-subscription.active {
+        background: #1ed760;
+        color: #000000;
+        border-color: #1ed760;
+    }
+
+    .nav-membership {
+        display: inline-block;
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: bold;
+        white-space: nowrap;
+    }
+
+    .nav-membership.free {
+        background: #333333;
+        color: #ffffff;
+        border: 1px solid #555555;
+    }
+
+    .nav-membership.premium {
+        background: #1ed760;
+        color: #000000;
+    }
+
+    .subscription-library-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .subscription-library-item.active {
+        background: #282828;
+        color: #1ed760;
+        border-radius: 8px;
+    }
+
+    .subscription-library-item:hover {
+        color: #1ed760;
+    }
+
+</style>
 
 <!-- Top navigation bar. -->
 <header class="app-top">
@@ -25,11 +139,13 @@ $isSignedIn = !empty($_SESSION['user_id']);
         <small>student project</small>
     </a>
 
-    <!-- Home and search navigation. -->
+    <!-- Home, search, and subscription navigation. -->
     <nav>
 
         <!-- Return to the homepage. -->
-        <a class="home-link" href="index.php" aria-label="Home">
+        <a class="home-link"
+           href="index.php"
+           aria-label="Home">
             ⌂
         </a>
 
@@ -38,10 +154,29 @@ $isSignedIn = !empty($_SESSION['user_id']);
             ⌕ &nbsp; Search music
         </a>
 
+        <!-- ========================================== -->
+        <!-- PERMANENT SUBSCRIPTION BUTTON -->
+        <!-- ========================================== -->
+
+        <!--
+            This button is always visible.
+
+            Free users can upgrade to Premium.
+            Premium users can view or change their plan.
+            Signed-out users will be redirected to Sign In.
+        -->
+        <a
+            class="nav-subscription <?= $subscriptionPageActive ? 'active' : '' ?>"
+            href="subscription.php"
+            <?= $navigationPage === 'subscription.php' ? 'aria-current="page"' : '' ?>
+        >
+            ★ Subscription
+        </a>
+
     </nav>
 
     <!-- Account and library management buttons. -->
-    <div style="display:flex; align-items:center; gap:12px;">
+    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
 
         <!-- ========================================== -->
         <!-- USER AUTHENTICATION NAVIGATION -->
@@ -51,14 +186,47 @@ $isSignedIn = !empty($_SESSION['user_id']);
         <?php if ($isSignedIn): ?>
 
             <!-- Display the signed-in user's name. -->
-            <!-- h() protects against unsafe HTML output. -->
             <span class="account">
+
                 Welcome, <?= h(
                     $_SESSION['display_name']
                     ?? $_SESSION['username']
                     ?? 'User'
                 ) ?>
+
             </span>
+
+            <!-- ====================================== -->
+            <!-- CURRENT MEMBERSHIP STATUS -->
+            <!-- ====================================== -->
+
+            <!-- Display Premium membership. -->
+            <?php if (
+                $navigationSubscription === SUBSCRIPTION_PREMIUM
+            ): ?>
+
+                <a
+                    class="nav-membership premium"
+                    href="subscription.php"
+                    style="text-decoration:none;"
+                >
+                    ★ Premium
+                </a>
+
+            <!-- Display Free membership. -->
+            <?php elseif (
+                $navigationSubscription === SUBSCRIPTION_FREE
+            ): ?>
+
+                <a
+                    class="nav-membership free"
+                    href="subscription.php"
+                    style="text-decoration:none;"
+                >
+                    Free Member
+                </a>
+
+            <?php endif; ?>
 
             <!--
                 Sign-out form.
@@ -71,10 +239,7 @@ $isSignedIn = !empty($_SESSION['user_id']);
                 style="margin:0;"
             >
 
-                <!--
-                    Hidden security token.
-                    Protects against unauthorized sign-out requests.
-                -->
+                <!-- Protect against unauthorized sign-out. -->
                 <input
                     type="hidden"
                     name="logout_token"
@@ -94,13 +259,16 @@ $isSignedIn = !empty($_SESSION['user_id']);
 
         <?php else: ?>
 
-            <!-- Sign in using an existing registered account. -->
+            <!-- Sign in using an existing account. -->
             <a class="account" href="sign_in.php">
                 Sign In
             </a>
 
-            <!-- Function 2.3: Create a new user account. -->
-            <a class="green-button" href="create_user_account.php">
+            <!-- Function 2.3: Create a new account. -->
+            <a
+                class="green-button"
+                href="create_user_account.php"
+            >
                 Create Account
             </a>
 
@@ -129,12 +297,18 @@ $isSignedIn = !empty($_SESSION['user_id']);
         </a>
 
         <!-- View favorite music genres. -->
-        <a class="library-item" href="get_user_favorite_genres.php">
+        <a
+            class="library-item"
+            href="get_user_favorite_genres.php"
+        >
             ♥ &nbsp; Favorite genres
         </a>
 
         <!-- Add songs to a playlist. -->
-        <a class="library-item" href="add_song_to_playlist.php">
+        <a
+            class="library-item"
+            href="add_song_to_playlist.php"
+        >
             ＋ &nbsp; Add to playlist
         </a>
 
@@ -144,8 +318,52 @@ $isSignedIn = !empty($_SESSION['user_id']);
         </a>
 
         <!-- Function 2.2: Record a song view using UPDATE. -->
-        <a class="library-item" href="record_song_view.php">
+        <a
+            class="library-item"
+            href="record_song_view.php"
+        >
             ▶ &nbsp; Record a play
+        </a>
+
+        <!-- ========================================== -->
+        <!-- SUBSCRIPTION SIDEBAR NAVIGATION -->
+        <!-- ========================================== -->
+
+        <!--
+            Allow users to manage their subscription.
+
+            This link remains available regardless of
+            whether the current membership is Free or Premium.
+        -->
+        <a
+            class="library-item subscription-library-item <?= $subscriptionPageActive ? 'active' : '' ?>"
+            href="subscription.php"
+            <?= $navigationPage === 'subscription.php' ? 'aria-current="page"' : '' ?>
+        >
+
+            <span>
+                ★ &nbsp; Subscription
+            </span>
+
+            <!-- Show the user's current membership. -->
+            <?php if (
+                $navigationSubscription === SUBSCRIPTION_PREMIUM
+            ): ?>
+
+                <span class="nav-membership premium">
+                    Premium
+                </span>
+
+            <?php elseif (
+                $navigationSubscription === SUBSCRIPTION_FREE
+            ): ?>
+
+                <span class="nav-membership free">
+                    Free
+                </span>
+
+            <?php endif; ?>
+
         </a>
 
         <!-- ========================================== -->
@@ -161,7 +379,10 @@ $isSignedIn = !empty($_SESSION['user_id']);
             </a>
 
             <!-- Function 2.3: Register a user using INSERT. -->
-            <a class="library-item" href="create_user_account.php">
+            <a
+                class="library-item"
+                href="create_user_account.php"
+            >
                 ＋ &nbsp; Create Account
             </a>
 
@@ -169,9 +390,11 @@ $isSignedIn = !empty($_SESSION['user_id']);
 
             <!-- Display the currently signed-in account. -->
             <div class="library-item">
+
                 ♙ &nbsp; <?= h(
                     $_SESSION['username'] ?? 'User'
                 ) ?>
+
             </div>
 
         <?php endif; ?>
@@ -183,9 +406,13 @@ $isSignedIn = !empty($_SESSION['user_id']);
 
         <!-- Sidebar footer. -->
         <div class="library-bottom">
-            <small>CPS 5740 · Educational demo</small>
+
+            <small>
+                CPS 5740 · Educational demo
+            </small>
+
         </div>
 
     </aside>
 
-<!-- The app-layout div is closed by the page importing this file. -->
+<!-- The app-layout div is closed by the importing page. -->
