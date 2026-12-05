@@ -4,16 +4,17 @@
 // Spotify Team Database Project
 // Developer 2: Travis Matos
 // Purpose: Display the homepage, manage account navigation,
-// and provide access to the team's database functions.
+// subscriptions, and access the team's database functions.
 
-// Import database connection, session management,
-// security tokens, and HTML helper functions.
 require_once __DIR__ . '/db.php';
 
 // Check whether the current user is signed in.
-$isSignedIn = !empty($_SESSION['user_id']);
+$isSignedIn = isUserSignedIn();
 
-// Arrays used to store information from the database.
+// Initialize the current subscription.
+$currentSubscription = null;
+
+// Arrays used to store database information.
 $songs = [];
 $playlists = [];
 $genres = [];
@@ -27,12 +28,15 @@ $error = '';
 
 try {
 
-    // Establish a connection to the MySQL database.
+    // Establish a connection to MySQL.
     $pdo = getDatabaseConnection();
 
+    // Retrieve the signed-in user's current subscription.
+    if ($isSignedIn) {
+        $currentSubscription = getCurrentSubscription($pdo);
+    }
+
     // Retrieve the 12 most popular songs.
-    // LEFT JOIN connects each song to its artist.
-    // ORDER BY sorts songs from highest to lowest views.
     $songs = $pdo->query(
         'SELECT
             s.SongID,
@@ -50,9 +54,7 @@ try {
         LIMIT 12'
     )->fetchAll();
 
-    // Retrieve playlists from the database.
-    // COUNT calculates the number of songs in each playlist.
-    // GROUP BY organizes songs according to their playlist.
+    // Retrieve playlists and their total number of songs.
     $playlists = $pdo->query(
         'SELECT
             p.PlaylistID,
@@ -66,7 +68,7 @@ try {
         LIMIT 12'
     )->fetchAll();
 
-    // Retrieve the first 12 music genres alphabetically.
+    // Retrieve the first 12 music genres.
     $genres = $pdo->query(
         'SELECT GenreName
         FROM Genre
@@ -76,33 +78,28 @@ try {
 
 } catch (PDOException $e) {
 
-    // Display an error if the database cannot be accessed.
-    // Do not expose sensitive database information.
-    $error = 'Some library data could not be loaded. Check MySQL and your database setup.';
+    // Record technical errors without exposing them to users.
+    error_log($e->getMessage());
+
+    $error = 'Some library data could not be loaded. '
+           . 'Check MySQL and your database setup.';
 }
 
 // ==========================================
 // DATABASE MANAGEMENT FUNCTIONS
 // ==========================================
 
-// Organize the database functions into different categories.
-// Each entry contains:
-// 1. PHP filename.
-// 2. Function name displayed on the website.
-// 3. SQL operation used by the function.
-
 $groups = [
 
     // Music catalog management.
     'Music catalog' => [
 
-        // Developer 2 - Function 2.1: Search Song.
+        // Developer 2 - Function 2.1.
         ['search_songs.php', 'Search songs', 'SELECT'],
 
-        // Existing team function.
         ['add_song.php', 'Add a song', 'INSERT'],
 
-        // Developer 2 - Function 2.2: Record Song View.
+        // Developer 2 - Function 2.2.
         ['record_song_view.php', 'Record a play', 'UPDATE']
 
     ],
@@ -120,13 +117,14 @@ $groups = [
 
     ],
 
-    // User account management.
+    // Account and subscription management.
     'Your account' => [
 
-        // Existing team functions.
         ['get_user_favorite_genres.php', 'Favorite genres', 'SELECT'],
 
         ['add_favorite_genre.php', 'Add a favorite genre', 'INSERT'],
+
+        ['subscription.php', 'Manage Subscription', 'SELECT / UPDATE'],
 
         ['create_transaction.php', 'Demo membership', 'INSERT']
 
@@ -141,16 +139,14 @@ if (!$isSignedIn) {
     array_unshift(
         $groups['Your account'],
 
-        // Developer 2 - Function 2.3: Create User Account.
+        // Developer 2 - Function 2.3.
         ['create_user_account.php', 'Create Account', 'INSERT'],
 
-        // Developer 2 - Sign In function.
         ['sign_in.php', 'Sign In', 'SELECT']
     );
 }
 
 // Generate different colors for album and playlist covers.
-// The modulo operator cycles through six available CSS colors.
 function cover($i)
 {
     return 'cover c' . ($i % 6);
@@ -162,17 +158,121 @@ function cover($i)
 
 <head>
 
-    <!-- Allow special characters to display correctly. -->
     <meta charset="utf-8">
 
-    <!-- Make the website responsive on different screen sizes. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
 
-    <!-- Title displayed in the browser tab. -->
     <title>Spotify • Student Project</title>
 
-    <!-- Import the team's existing Spotify stylesheet. -->
     <link rel="stylesheet" href="style.css">
+
+    <!-- Subscription navigation styling. -->
+    <style>
+
+        .nav-subscription {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 16px;
+            border: 1px solid #1ed760;
+            border-radius: 25px;
+            color: #1ed760;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: bold;
+            white-space: nowrap;
+            transition: 0.2s;
+        }
+
+        .nav-subscription:hover {
+            background: #1ed760;
+            color: #000;
+        }
+
+        .nav-membership {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+
+        .nav-membership.free {
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+        }
+
+        .nav-membership.premium {
+            background: #1ed760;
+            color: #000;
+        }
+
+        .subscription-sidebar:hover {
+            background: #282828;
+            border-radius: 8px;
+        }
+
+        .subscription-sidebar strong {
+            color: #1ed760;
+        }
+
+        .membership-summary {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 20px;
+            background: #242424;
+            border: 1px solid #383838;
+            border-radius: 12px;
+            padding: 20px;
+            margin: 24px 0;
+        }
+
+        .membership-summary h2 {
+            margin: 0 0 8px;
+            font-size: 20px;
+        }
+
+        .membership-summary p {
+            margin: 5px 0;
+            color: #b3b3b3;
+        }
+
+        .membership-summary.premium {
+            border-color: #1ed760;
+        }
+
+        .membership-summary.premium h2 {
+            color: #1ed760;
+        }
+
+        .homepage-account-buttons {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        @media (max-width: 700px) {
+
+            .nav-subscription {
+                padding: 8px 12px;
+                font-size: 12px;
+            }
+
+            .membership-summary {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+
+        }
+
+    </style>
 
 </head>
 
@@ -187,7 +287,6 @@ function cover($i)
     <!-- Spotify logo and homepage link. -->
     <a class="brand" href="index.php">
 
-        <!-- SVG creates the Spotify-style logo. -->
         <svg
             width="36"
             height="36"
@@ -221,7 +320,7 @@ function cover($i)
     <!-- Main navigation links. -->
     <nav>
 
-        <!-- Return to the homepage. -->
+        <!-- Homepage button. -->
         <a
             class="home-link"
             href="index.php"
@@ -238,20 +337,26 @@ function cover($i)
             ⌕ &nbsp; What do you want to play?
         </a>
 
+        <!-- Permanent Subscription button. -->
+        <a
+            class="nav-subscription"
+            href="subscription.php"
+        >
+            ★ Subscription
+        </a>
+
     </nav>
 
     <!-- Account and library management buttons. -->
-    <div style="display:flex; align-items:center; gap:12px;">
+    <div class="homepage-account-buttons">
 
         <!-- ========================================= -->
         <!-- USER AUTHENTICATION                       -->
         <!-- ========================================= -->
 
-        <!-- Check whether the user is currently signed in. -->
         <?php if ($isSignedIn): ?>
 
             <!-- Display the signed-in user's name. -->
-            <!-- h() protects against unsafe HTML output. -->
             <span class="account">
 
                 Welcome, <?= h(
@@ -262,28 +367,45 @@ function cover($i)
 
             </span>
 
-            <!--
-                Sign-out form.
-                POST is used because signing out changes
-                the user's active session.
-            -->
+            <!-- Display the user's current membership. -->
+            <?php if (
+                $currentSubscription === SUBSCRIPTION_PREMIUM
+            ): ?>
+
+                <a
+                    class="nav-membership premium"
+                    href="subscription.php"
+                >
+                    ★ Premium
+                </a>
+
+            <?php elseif (
+                $currentSubscription === SUBSCRIPTION_FREE
+            ): ?>
+
+                <a
+                    class="nav-membership free"
+                    href="subscription.php"
+                >
+                    Free Member
+                </a>
+
+            <?php endif; ?>
+
+            <!-- Sign-out form. -->
             <form
                 method="post"
                 action="sign_out.php"
                 style="margin:0;"
             >
 
-                <!--
-                    Hidden security token.
-                    Protects against unauthorized sign-out requests.
-                -->
+                <!-- Protect against unauthorized sign-out. -->
                 <input
                     type="hidden"
                     name="logout_token"
                     value="<?= h($_SESSION['logout_token']) ?>"
                 >
 
-                <!-- Submit the sign-out request. -->
                 <button
                     class="green-button"
                     type="submit"
@@ -296,7 +418,7 @@ function cover($i)
 
         <?php else: ?>
 
-            <!-- Sign in using an existing registered account. -->
+            <!-- Sign in using an existing account. -->
             <a
                 class="account"
                 href="sign_in.php"
@@ -304,7 +426,7 @@ function cover($i)
                 Sign In
             </a>
 
-            <!-- Developer 2 - Function 2.3: Create User Account. -->
+            <!-- Developer 2 - Function 2.3. -->
             <a
                 class="green-button"
                 href="create_user_account.php"
@@ -314,7 +436,7 @@ function cover($i)
 
         <?php endif; ?>
 
-        <!-- Scroll to the database management section. -->
+        <!-- Open database management. -->
         <a
             class="account"
             href="#manage"
@@ -343,7 +465,6 @@ function cover($i)
 
             <h2>Your Library</h2>
 
-            <!-- Add songs to an existing playlist. -->
             <a
                 href="add_song_to_playlist.php"
                 aria-label="Add songs to playlist"
@@ -427,13 +548,51 @@ function cover($i)
         </a>
 
         <!-- ===================================== -->
+        <!-- SUBSCRIPTION SIDEBAR TAB              -->
+        <!-- ===================================== -->
+
+        <!--
+            This tab remains visible for Free users,
+            Premium users, and signed-out visitors.
+        -->
+        <a
+            class="library-item subscription-sidebar"
+            href="subscription.php"
+        >
+
+            <span class="mini-cover heart">
+                ★
+            </span>
+
+            <span>
+
+                <strong>Subscription</strong>
+
+                <small>
+
+                    <?php if ($currentSubscription !== null): ?>
+
+                        <?= h($currentSubscription) ?> Membership
+
+                    <?php else: ?>
+
+                        View available plans
+
+                    <?php endif; ?>
+
+                </small>
+
+            </span>
+
+        </a>
+
+        <!-- ===================================== -->
         <!-- ACCOUNT SIDEBAR NAVIGATION            -->
         <!-- ===================================== -->
 
-        <!-- Display different options depending on login status. -->
         <?php if (!$isSignedIn): ?>
 
-            <!-- Sign-in shortcut for existing users. -->
+            <!-- Sign-in shortcut. -->
             <a
                 class="library-item"
                 href="sign_in.php"
@@ -453,7 +612,7 @@ function cover($i)
 
             </a>
 
-            <!-- Developer 2 - Function 2.3: Create User Account. -->
+            <!-- Developer 2 - Function 2.3. -->
             <a
                 class="library-item"
                 href="create_user_account.php"
@@ -475,7 +634,7 @@ function cover($i)
 
         <?php else: ?>
 
-            <!-- Display the currently signed-in user's information. -->
+            <!-- Display the signed-in user's account. -->
             <div class="library-item">
 
                 <span class="mini-cover heart">
@@ -484,13 +643,23 @@ function cover($i)
 
                 <span>
 
-                    <!-- Display the user's registered username. -->
                     <strong>
                         <?= h($_SESSION['username'] ?? 'User') ?>
                     </strong>
 
-                    <!-- Display the user's account status. -->
-                    <small>Signed in</small>
+                    <small>
+
+                        <?php if ($currentSubscription !== null): ?>
+
+                            <?= h($currentSubscription) ?> Member
+
+                        <?php else: ?>
+
+                            Signed in
+
+                        <?php endif; ?>
+
+                    </small>
 
                 </span>
 
@@ -498,10 +667,7 @@ function cover($i)
 
         <?php endif; ?>
 
-        <!--
-            Loop through the playlists retrieved from the database.
-            Display each playlist in the library sidebar.
-        -->
+        <!-- Display playlists in the sidebar. -->
         <?php foreach ($playlists as $i => $p): ?>
 
             <a
@@ -509,19 +675,16 @@ function cover($i)
                 href="view_playlist_songs.php?playlist_id=<?= (int) $p['PlaylistID'] ?>"
             >
 
-                <!-- Generate a colored playlist cover. -->
                 <span class="mini-cover <?= cover($i) ?>">
                     ♫
                 </span>
 
                 <span>
 
-                    <!-- Display the playlist title. -->
                     <strong>
                         <?= h($p['Title']) ?>
                     </strong>
 
-                    <!-- Display the number of songs. -->
                     <small>
                         Playlist · <?= (int) $p['SongCount'] ?> songs
                     </small>
@@ -536,12 +699,13 @@ function cover($i)
         <?php if (!$playlists): ?>
 
             <p class="empty">
-                Your playlists will appear here when added to the database.
+                Your playlists will appear here when added
+                to the database.
             </p>
 
         <?php endif; ?>
 
-        <!-- Bottom section of the library sidebar. -->
+        <!-- Sidebar footer. -->
         <div class="library-bottom">
 
             <a href="#manage">
@@ -580,9 +744,13 @@ function cover($i)
                 Playlists
             </a>
 
+            <a href="subscription.php">
+                Subscription
+            </a>
+
         </div>
 
-        <!-- Display a database error if one occurred. -->
+        <!-- Display database errors. -->
         <?php if ($error): ?>
 
             <p class="status error">
@@ -603,16 +771,18 @@ function cover($i)
                     YOUR MUSIC COLLECTION
                 </span>
 
-                <!-- Personalize the homepage for signed-in users. -->
                 <?php if ($isSignedIn): ?>
 
                     <h1>
+
                         Welcome back,
+
                         <?= h(
                             $_SESSION['display_name']
                             ?? $_SESSION['username']
                             ?? 'User'
                         ) ?>!
+
                     </h1>
 
                     <p>
@@ -622,7 +792,6 @@ function cover($i)
 
                 <?php else: ?>
 
-                    <!-- Default homepage heading for visitors. -->
                     <h1>Music for every mood.</h1>
 
                     <p>
@@ -635,7 +804,7 @@ function cover($i)
                 <!-- Main homepage action buttons. -->
                 <div style="display:flex; gap:12px; flex-wrap:wrap;">
 
-                    <!-- Function 2.1: Search Song. -->
+                    <!-- Search for music. -->
                     <a
                         class="green-button"
                         href="search_songs.php"
@@ -643,10 +812,34 @@ function cover($i)
                         Explore Music
                     </a>
 
-                    <!-- Only display account buttons to signed-out users. -->
+                    <!-- Permanent subscription management button. -->
+                    <a
+                        class="green-button"
+                        href="subscription.php"
+                    >
+
+                        <?php if (
+                            $currentSubscription === SUBSCRIPTION_PREMIUM
+                        ): ?>
+
+                            Manage Premium
+
+                        <?php elseif (
+                            $currentSubscription === SUBSCRIPTION_FREE
+                        ): ?>
+
+                            Upgrade to Premium
+
+                        <?php else: ?>
+
+                            View Subscriptions
+
+                        <?php endif; ?>
+
+                    </a>
+
                     <?php if (!$isSignedIn): ?>
 
-                        <!-- Sign in to an existing account. -->
                         <a
                             class="green-button"
                             href="sign_in.php"
@@ -654,7 +847,6 @@ function cover($i)
                             Sign In
                         </a>
 
-                        <!-- Function 2.3: Create User Account. -->
                         <a
                             class="green-button"
                             href="create_user_account.php"
@@ -664,7 +856,6 @@ function cover($i)
 
                     <?php else: ?>
 
-                        <!-- Open the playlist page for signed-in users. -->
                         <a
                             class="green-button"
                             href="view_playlist_songs.php"
@@ -689,6 +880,75 @@ function cover($i)
         </section>
 
         <!-- ================================= -->
+        <!-- CURRENT SUBSCRIPTION SUMMARY      -->
+        <!-- ================================= -->
+
+        <?php if ($isSignedIn && $currentSubscription !== null): ?>
+
+            <section class="membership-summary <?= $currentSubscription === SUBSCRIPTION_PREMIUM ? 'premium' : 'free' ?>">
+
+                <div>
+
+                    <span class="eyebrow">
+                        YOUR MEMBERSHIP
+                    </span>
+
+                    <h2>
+
+                        <?php if (
+                            $currentSubscription === SUBSCRIPTION_PREMIUM
+                        ): ?>
+
+                            ★ Spotify Premium
+
+                        <?php else: ?>
+
+                            Spotify <?= h($currentSubscription) ?>
+
+                        <?php endif; ?>
+
+                    </h2>
+
+                    <?php if (
+                        $currentSubscription === SUBSCRIPTION_PREMIUM
+                    ): ?>
+
+                        <p>
+                            $<?= h(PREMIUM_PRICE) ?> / month
+                            · Simulated membership
+                        </p>
+
+                        <p>
+                            Your Premium membership is active.
+                        </p>
+
+                    <?php else: ?>
+
+                        <p>
+                            $0.00 / month
+                        </p>
+
+                        <p>
+                            Explore Premium or continue using Free.
+                        </p>
+
+                    <?php endif; ?>
+
+                </div>
+
+                <!-- Available regardless of membership type. -->
+                <a
+                    class="green-button"
+                    href="subscription.php"
+                >
+                    Manage Subscription
+                </a>
+
+            </section>
+
+        <?php endif; ?>
+
+        <!-- ================================= -->
         <!-- POPULAR SONGS SECTION             -->
         <!-- ================================= -->
 
@@ -698,7 +958,6 @@ function cover($i)
 
                 <h2>Popular in your library</h2>
 
-                <!-- Open the song search page. -->
                 <a href="search_songs.php">
                     Show all
                 </a>
@@ -710,10 +969,6 @@ function cover($i)
                 <!-- Loop through all popular songs. -->
                 <?php foreach ($songs as $i => $s): ?>
 
-                    <!--
-                        Clicking a song opens the search page.
-                        rawurlencode safely places the song title in the URL.
-                    -->
                     <a
                         class="album"
                         href="search_songs.php?title=<?= rawurlencode($s['Title']) ?>"
@@ -724,7 +979,6 @@ function cover($i)
 
                             <span>♫</span>
 
-                            <!-- Display the album name. -->
                             <small>
                                 <?= h($s['AlbumName'] ?? 'Single') ?>
                             </small>
@@ -797,7 +1051,6 @@ function cover($i)
                         href="view_playlist_songs.php?playlist_id=<?= (int) $p['PlaylistID'] ?>"
                     >
 
-                        <!-- Generate a colored playlist cover. -->
                         <div class="<?= cover($i + 2) ?>">
 
                             <span>≋</span>
@@ -822,7 +1075,6 @@ function cover($i)
 
             </div>
 
-            <!-- Display a message if no playlists exist. -->
             <?php if (!$playlists): ?>
 
                 <p class="empty">
@@ -854,10 +1106,6 @@ function cover($i)
                 <!-- Loop through all available genres. -->
                 <?php foreach ($genres as $i => $g): ?>
 
-                    <!--
-                        Display each genre.
-                        Clicking a genre opens the favorite genre page.
-                    -->
                     <a
                         class="genre <?= cover($i) ?>"
                         href="add_favorite_genre.php"
@@ -873,11 +1121,11 @@ function cover($i)
 
             </div>
 
-            <!-- Display a message if no genres exist. -->
             <?php if (!$genres): ?>
 
                 <p class="empty">
-                    No genres found. Import the optional genre seed file.
+                    No genres found.
+                    Import the optional genre seed file.
                 </p>
 
             <?php endif; ?>
@@ -900,10 +1148,9 @@ function cover($i)
 
             </div>
 
-            <!-- Display the database management categories. -->
+            <!-- Display database management categories. -->
             <div class="manage-grid">
 
-                <!-- Loop through each category in the groups array. -->
                 <?php foreach ($groups as $name => $links): ?>
 
                     <div class="manage-panel">
@@ -913,18 +1160,15 @@ function cover($i)
                             <?= h($name) ?>
                         </h3>
 
-                        <!-- Loop through the functions in this category. -->
+                        <!-- Loop through each database function. -->
                         <?php foreach ($links as $link): ?>
 
-                            <!-- Open the corresponding PHP function. -->
                             <a href="<?= h($link[0]) ?>">
 
-                                <!-- Display the function name. -->
                                 <span>
                                     <?= h($link[1]) ?>
                                 </span>
 
-                                <!-- Display its SQL operation. -->
                                 <small>
                                     <?= h($link[2]) ?> →
                                 </small>
@@ -973,7 +1217,6 @@ function cover($i)
     <!-- Developer 2 - Function 2.2: Record Song View. -->
     <div class="player-center">
 
-        <!-- Open the page that records a simulated song play. -->
         <a
             class="play-control"
             href="record_song_view.php"
