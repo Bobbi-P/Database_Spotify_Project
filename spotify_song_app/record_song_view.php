@@ -13,6 +13,7 @@ require_once __DIR__ . '/db.php';
 $input = $_SERVER['REQUEST_METHOD'] === 'POST'
     ? ($_POST['song_id'] ?? '')
     : ($_GET['song_id'] ?? '');
+$songId = is_string($input) ? trim($input) : '';
 
 // Store success or error messages.
 $message = '';

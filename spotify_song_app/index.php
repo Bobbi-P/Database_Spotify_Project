@@ -55,18 +55,9 @@ try {
     )->fetchAll();
 
     // Retrieve playlists and their total number of songs.
-    $playlists = $pdo->query(
-        'SELECT
-            p.PlaylistID,
-            p.Title,
-            COUNT(ps.SongID) AS SongCount
-        FROM Playlist p
-        LEFT JOIN PlaylistSong ps
-            ON ps.PlaylistID = p.PlaylistID
-        GROUP BY p.PlaylistID, p.Title
-        ORDER BY p.PlaylistID
-        LIMIT 12'
-    )->fetchAll();
+    $playlistQuery = $pdo->prepare("SELECT p.PlaylistID,p.Title,COUNT(ps.SongID) AS SongCount FROM Playlist p LEFT JOIN CreatesPlaylist c ON c.PlaylistID=p.PlaylistID LEFT JOIN PlaylistSong ps ON ps.PlaylistID=p.PlaylistID WHERE p.Visibility='Public' OR c.UserEmail=? GROUP BY p.PlaylistID,p.Title ORDER BY p.PlaylistID LIMIT 12");
+    $playlistQuery->execute([$isSignedIn ? $_SESSION['user_email'] : '']);
+    $playlists=$playlistQuery->fetchAll();
 
     // Retrieve the first 12 music genres.
     $genres = $pdo->query(
@@ -108,6 +99,7 @@ $groups = [
     'Your playlists' => [
 
         ['view_playlist_songs.php', 'View a playlist', 'SELECT'],
+        ['create_playlist.php', 'Create a playlist', 'INSERT'],
 
         ['add_song_to_playlist.php', 'Add songs to a playlist', 'INSERT'],
 
